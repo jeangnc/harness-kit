@@ -226,7 +226,7 @@
   },
   "src/skill/schema.test.ts": {
     "tenets/destructure-dot-access": {
-      "count": 9
+      "count": 2
     }
   },
   "src/skill/source.test.ts": {

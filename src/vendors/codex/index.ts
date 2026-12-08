@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join, parse, resolve } from "node:path";
 
+import { portableFrontmatter } from "../../compile/frontmatter.js";
 import { vendorBuild } from "../../layout/index.js";
 import { defaultPartition } from "../shared.js";
 import { CATALOG_REL, PLUGIN_MANIFEST_REL, emitCatalog, emitPluginManifest } from "./emit.js";
@@ -40,6 +41,7 @@ export function makeVendor(homePath: string): Vendor {
     runtimeLayout: { kind: "nested", directories: ["profiles", "hooks", "configs"] },
     pluginSelection: "native",
     configPlacement: () => null,
+    skillFrontmatter: portableFrontmatter,
     emitPluginManifest: emitPluginManifest,
     emitCatalog: async (ctx) => emitCatalog(ctx.vendorDir, ctx.catalog),
     install: async (ctx) => refreshPlugins(ctx, inHome(ctx)),

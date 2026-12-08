@@ -15,6 +15,7 @@ import {
 } from "../skill/index.js";
 
 import { throwInvariantViolations } from "./discovery.js";
+import type { SkillFrontmatter } from "./frontmatter.js";
 import { buildRegistry } from "./validators.js";
 
 export type WarningSink = (filePath: string, warnings: readonly string[]) => void;
@@ -25,6 +26,7 @@ export interface RenderContext {
   readonly repoRoot: string;
   readonly namedRoots: Readonly<Record<string, string>>;
   readonly view: SourceView;
+  readonly skillFrontmatter: SkillFrontmatter;
   readonly onWarnings?: WarningSink;
 }
 

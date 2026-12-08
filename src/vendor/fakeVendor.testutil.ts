@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import { portableFrontmatter } from "../compile/frontmatter.js";
 import type { Vendor } from "./schema.js";
 
 export function makeFakeVendor(name: string, overrides: Partial<Vendor> = {}): Vendor {
@@ -12,6 +13,7 @@ export function makeFakeVendor(name: string, overrides: Partial<Vendor> = {}): V
     runtimeLayout: { kind: "home", preservedFiles: [] },
     pluginSelection: "declared",
     configPlacement: (destRel) => ({ strategy: "link", destAbs: join(home, destRel) }),
+    skillFrontmatter: portableFrontmatter,
     emitPluginManifest: async () => undefined,
     emitCatalog: async () => undefined,
     install: async () => undefined,

@@ -1,16 +1,46 @@
 import { dump } from "js-yaml";
 
 import { parsePlaceholders } from "../placeholders/index.js";
-import type { Companion, Skill } from "../skill/index.js";
+import { triggerText, type Companion, type Skill } from "../skill/index.js";
 
 export const COMPANIONS_PREFIX = "companions";
 
-export function renderFrontmatter(skill: Skill, description: string = skill.description): string {
-  const lines = [`name: ${skill.name}`, `description: ${description}`];
-  if (skill.companions?.length) {
-    lines.push(dump({ companions: skill.companions }).trimEnd());
-  }
+export type SkillFrontmatter = (skill: Skill) => string;
+
+export const extendedFrontmatter: SkillFrontmatter = (skill) =>
+  frontmatterBlock([
+    `name: ${skill.name}`,
+    `description: ${skill.description}`,
+    ...yamlLines({
+      when_to_use: skill.when_to_use,
+      "user-invocable": skill["user-invocable"],
+      "argument-hint": skill["argument-hint"],
+    }),
+    ...companionLines(skill),
+  ]);
+
+export const portableFrontmatter: SkillFrontmatter = (skill) =>
+  frontmatterBlock([
+    `name: ${skill.name}`,
+    `description: ${triggerText(skill)}`,
+    ...companionLines(skill),
+  ]);
+
+function frontmatterBlock(lines: readonly string[]): string {
   return `---\n${lines.join("\n")}\n---\n\n`;
+}
+
+function yamlLines(fields: Readonly<Record<string, string | boolean | undefined>>): string[] {
+  const declared = Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  );
+  if (Object.keys(declared).length === 0) return [];
+  return [dump(declared, { lineWidth: -1 }).trimEnd()];
+}
+
+function companionLines(skill: Skill): string[] {
+  if (!skill.companions?.length) return [];
+  return [dump({ companions: skill.companions }).trimEnd()];
 }
 
 export function renderCompanions(companions: readonly Companion[]): string {

@@ -1,4 +1,9 @@
-export { CompanionSchema, SkillSchema, isReservedCompanionFilename } from "./schema.js";
+export {
+  CompanionSchema,
+  SkillSchema,
+  isReservedCompanionFilename,
+  triggerText,
+} from "./schema.js";
 export type { Companion, Skill } from "./schema.js";
 
 export {

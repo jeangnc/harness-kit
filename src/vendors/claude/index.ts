@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { extendedFrontmatter } from "../../compile/frontmatter.js";
 import { runIgnoreFailure } from "../../install/runner.js";
 import { vendorBuild } from "../../layout/index.js";
 import { errnoCode, pathExists, readdirOrEmpty } from "../../fs.js";
@@ -93,6 +94,7 @@ export function makeVendor(home: string): Vendor {
       if (destRel === SETTINGS_FILE) return null;
       return { strategy: "link", destAbs: join(home, destRel) };
     },
+    skillFrontmatter: extendedFrontmatter,
     emitPluginManifest: emitPluginManifest,
     emitCatalog: async (ctx) => emitCatalog(ctx.vendorDir, ctx.catalog),
     async install(ctx: VendorInstallContext): Promise<void> {

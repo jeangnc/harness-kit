@@ -8,10 +8,12 @@ import {
   isReservedCompanionFilename,
   readSkillFile,
   SKILL_FILE,
+  type Skill,
 } from "../skill/index.js";
+import type { ValidatorRegistry } from "../placeholders/index.js";
 
 import { throwInvariantViolations } from "./discovery.js";
-import { checkCompanionsTokenParity, renderFrontmatter } from "./frontmatter.js";
+import { checkCompanionsTokenParity } from "./frontmatter.js";
 import { unemittedSegment } from "./emit-paths.js";
 import {
   expandOrThrow,
@@ -132,9 +134,9 @@ async function emitSkill(
     ctx,
   );
   const result = substituteOrThrow(expanded.body, registry, file);
-  const description = substituteOrThrow(skill.description, registry, file);
-  reportWarnings(ctx, file, [...result.warnings, ...description.warnings]);
-  await writeOutput(outPath, renderFrontmatter(skill, description.rendered) + result.rendered);
+  const triggers = substituteTriggers(skill, registry, file);
+  reportWarnings(ctx, file, [...result.warnings, ...triggers.warnings]);
+  await writeOutput(outPath, ctx.skillFrontmatter(triggers.skill) + result.rendered);
 
   const handled = new Set(includedLogical);
   for (const companion of skill.companions ?? []) {
@@ -145,4 +147,28 @@ async function emitSkill(
     handled.add(logical);
   }
   return handled;
+}
+
+interface SubstitutedTriggers {
+  readonly skill: Skill;
+  readonly warnings: readonly string[];
+}
+
+function substituteTriggers(
+  skill: Skill,
+  registry: ValidatorRegistry,
+  file: SourceFile,
+): SubstitutedTriggers {
+  const description = substituteOrThrow(skill.description, registry, file);
+  if (skill.when_to_use === undefined) {
+    return {
+      skill: { ...skill, description: description.rendered },
+      warnings: description.warnings,
+    };
+  }
+  const whenToUse = substituteOrThrow(skill.when_to_use, registry, file);
+  return {
+    skill: { ...skill, description: description.rendered, when_to_use: whenToUse.rendered },
+    warnings: [...description.warnings, ...whenToUse.warnings],
+  };
 }

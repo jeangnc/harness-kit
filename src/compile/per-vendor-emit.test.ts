@@ -470,3 +470,67 @@ test("compilePlugins fails when a vendor-named dir sits below the plugin root", 
     );
   });
 });
+
+const TRIGGERED_SKILL = [
+  "---",
+  "name: ship",
+  "description: Ships a change.",
+  `when_to_use: 'Use for "ship this": any size.'`,
+  "user-invocable: false",
+  "argument-hint: <ticket>",
+  "---",
+  "",
+  "# Ship",
+  "",
+].join("\n");
+
+test("compilePlugins emits when_to_use, user-invocable and argument-hint in the claude skill frontmatter", async () => {
+  await withSandbox(async (root) => {
+    const repoRoot = join(root, "repo");
+    const outRoot = join(root, "dist");
+    seedMinimalPlugin(repoRoot, "alpha");
+    writeSource(join(repoRoot, "plugins/alpha/skills/ship/SKILL.md"), TRIGGERED_SKILL);
+
+    await compilePlugins({ layout: testLayout(repoRoot, outRoot), vendors: [claudeVendor] });
+
+    equal(
+      readFileSync(join(outRoot, "claude/plugins/alpha/skills/ship/SKILL.md"), "utf8"),
+      [
+        "---",
+        "name: ship",
+        "description: Ships a change.",
+        `when_to_use: 'Use for "ship this": any size.'`,
+        "user-invocable: false",
+        "argument-hint: <ticket>",
+        "---",
+        "",
+        "# Ship",
+        "",
+      ].join("\n"),
+    );
+  });
+});
+
+test("compilePlugins folds when_to_use into the codex description and drops the claude-only keys", async () => {
+  await withSandbox(async (root) => {
+    const repoRoot = join(root, "repo");
+    const outRoot = join(root, "dist");
+    seedMinimalPlugin(repoRoot, "alpha");
+    writeSource(join(repoRoot, "plugins/alpha/skills/ship/SKILL.md"), TRIGGERED_SKILL);
+
+    await compilePlugins({ layout: testLayout(repoRoot, outRoot), vendors: [codexVendor] });
+
+    equal(
+      readFileSync(join(outRoot, "codex/plugins/alpha/skills/ship/SKILL.md"), "utf8"),
+      [
+        "---",
+        "name: ship",
+        `description: Ships a change. Use for "ship this": any size.`,
+        "---",
+        "",
+        "# Ship",
+        "",
+      ].join("\n"),
+    );
+  });
+});

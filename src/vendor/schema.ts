@@ -1,3 +1,4 @@
+import type { SkillFrontmatter } from "../compile/frontmatter.js";
 import type { CommandRunner } from "../install/runner.js";
 import type { Catalog, ResolvedPlugin } from "../layout/index.js";
 import type { Repository } from "../repository/index.js";
@@ -55,6 +56,7 @@ export interface Vendor {
   readonly runtimeLayout: RuntimeLayout;
   readonly pluginSelection: PluginSelection;
   readonly configPlacement: (destRel: string) => ConfigPlacement | null;
+  readonly skillFrontmatter: SkillFrontmatter;
   readonly emitPluginManifest: (ctx: VendorEmitContext) => Promise<void>;
   readonly emitCatalog: (ctx: VendorCatalogEmitContext) => Promise<void>;
   readonly install: (ctx: VendorInstallContext) => Promise<void>;

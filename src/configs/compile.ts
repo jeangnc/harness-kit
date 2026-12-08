@@ -43,6 +43,7 @@ export async function compileConfigs(options: CompileConfigsOptions): Promise<vo
     const ctx = {
       ...render,
       localIds: workspace.localIds,
+      skillFrontmatter: vendor.skillFrontmatter,
       view: workspaceView(workspace, tree),
     };
     const configsOut = vendorBuild(layout.buildDir, vendor.name).configsDir;

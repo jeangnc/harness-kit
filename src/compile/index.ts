@@ -70,6 +70,7 @@ export async function compilePlugins(options: CompilePluginsOptions): Promise<vo
     const build = vendorBuild(outRoot, vendor.name);
     await vendor.emitCatalog({ vendorDir: build.root, catalog });
     const render = {
+      skillFrontmatter: vendor.skillFrontmatter,
       localIds: workspace.localIds,
       installedIndex,
       repoRoot: layout.repoRoot,

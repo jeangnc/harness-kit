@@ -21,10 +21,15 @@ export const CompanionSchema = z.object({
 
 export type Companion = z.infer<typeof CompanionSchema>;
 
+const TRIGGER_TEXT_LIMIT = 1024;
+
 export const SkillSchema = z
   .object({
     name: kebabName,
     description,
+    when_to_use: singleLineString("when_to_use").optional(),
+    "user-invocable": z.boolean().optional(),
+    "argument-hint": singleLineString("argument-hint").optional(),
     companions: z
       .array(CompanionSchema)
       .optional()
@@ -33,6 +38,20 @@ export const SkillSchema = z
         "companion files must be unique",
       ),
   })
-  .strict();
+  .strict()
+  .refine((skill) => triggerText(skill).length <= TRIGGER_TEXT_LIMIT, {
+    message: `description and when_to_use together cannot exceed ${TRIGGER_TEXT_LIMIT} characters`,
+    path: ["when_to_use"],
+  });
 
 export type Skill = z.infer<typeof SkillSchema>;
+
+interface Triggers {
+  readonly description: string;
+  readonly when_to_use?: string | undefined;
+}
+
+export function triggerText(skill: Triggers): string {
+  if (skill.when_to_use === undefined) return skill.description;
+  return `${skill.description} ${skill.when_to_use}`;
+}
