@@ -57,6 +57,8 @@ function refsCollide(a: string, b: string): boolean {
 const ReferencesSchema = z
   .object({
     softRefFiles: z.array(z.string().min(1)).optional(),
+    dependencies: z.enum(["enforced", "unchecked"]).optional(),
+    externalPlugins: z.array(kebabName).optional(),
   })
   .strict();
 
@@ -136,8 +138,12 @@ export function resolveRoots(
   );
 }
 
+export type DependencyEnforcement = "enforced" | "unchecked";
+
 export interface ReferencePolicy {
   readonly softRefFiles: ReadonlySet<string>;
+  readonly dependencies: DependencyEnforcement;
+  readonly externalPlugins: ReadonlySet<string>;
 }
 
 export async function referencePolicyForRepo(repoRoot: string): Promise<ReferencePolicy> {
@@ -145,5 +151,10 @@ export async function referencePolicyForRepo(repoRoot: string): Promise<Referenc
 }
 
 export function referencePolicy(config: HarnessConfig): ReferencePolicy {
-  return { softRefFiles: new Set(config.references?.softRefFiles ?? []) };
+  const { references } = config;
+  return {
+    softRefFiles: new Set(references?.softRefFiles ?? []),
+    dependencies: references?.dependencies ?? "unchecked",
+    externalPlugins: new Set(references?.externalPlugins ?? []),
+  };
 }

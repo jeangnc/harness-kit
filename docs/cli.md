@@ -51,6 +51,8 @@ By default only plugin files are scanned, once per declared vendor with that ven
 
 References resolve against the union of this marketplace's local artifacts and the installed plugins. A malformed reference (not `<plugin>:<name>` shape) is always a violation and exits non-zero. An unresolved reference is classified by who owns its plugin: if the plugin belongs to **this marketplace** (the artifact is just missing), it's a violation and exits non-zero; if the plugin is **external** (vendor, installed, or unknown), it's a warning that never affects the exit code.
 
+A soft reference (`{{skill?:…}}`) outside `when_to_use` or a file listed under `references.softRefFiles` is a violation. With `references.dependencies: enforced` in `harness.yaml`, so is a reference from a plugin into a plugin it does not declare. Files passed through `--docs` own no plugin and are exempt from the dependency rule.
+
 Separately, `check` emits **warnings** (never affecting the exit code) when a body names a known artifact directly instead of through a placeholder — a command's rendered `/<plugin>:<name>`, an agent's `@<plugin>:<name>`, or a bare `<plugin>:<name>` for any kind. These raw references bypass the placeholder pipeline, so they go untracked and unrewritten when an id changes; the warning names the `{{…}}` form to use instead. A raw reference warns only when its id matches an artifact in the resolved scope, so ordinary prose is never flagged.
 
 ## `harness install`

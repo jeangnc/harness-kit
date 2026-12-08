@@ -43,6 +43,7 @@ export interface ResolvedPlugin {
   readonly manifestPath: string;
   readonly manifest: Plugin;
   readonly hookRequires: readonly HookRequirement[];
+  readonly dependencies: readonly string[];
   readonly hooksDir: string;
 }
 
@@ -66,7 +67,10 @@ export type LayoutError =
       readonly folderName: string;
       readonly manifestName: string;
       readonly path: string;
-    };
+    }
+  | { readonly kind: "dependency-unknown"; readonly plugin: string; readonly dependency: string }
+  | { readonly kind: "dependency-on-itself"; readonly plugin: string }
+  | { readonly kind: "dependency-cycle"; readonly cycle: readonly string[] };
 
 export function formatLayoutError(error: LayoutError): string {
   switch (error.kind) {
@@ -78,6 +82,12 @@ export function formatLayoutError(error: LayoutError): string {
       return `plugin manifest at ${error.path} is invalid: ${error.issues.join("; ")}`;
     case "plugin-name-mismatch":
       return `plugin manifest name "${error.manifestName}" does not match folder "${error.folderName}" at ${error.path}`;
+    case "dependency-unknown":
+      return `plugin "${error.plugin}" depends on "${error.dependency}", which is not a plugin in this marketplace`;
+    case "dependency-on-itself":
+      return `plugin "${error.plugin}" lists itself in extensions.harness.dependencies`;
+    case "dependency-cycle":
+      return `plugin dependencies form a cycle: ${error.cycle.join(" → ")}`;
   }
 }
 
@@ -91,12 +101,44 @@ export async function loadCatalog(
     if (!resolved.ok) return resolved;
     plugins.push(resolved.value);
   }
+  const broken = brokenDependency(plugins);
+  if (broken !== null) return err(broken);
   return ok({
     name: config.marketplace,
     owner: config.owner,
     extensions: Object.fromEntries(config.vendors.map((v) => [v.name, v.catalog])),
     plugins,
   });
+}
+
+function brokenDependency(plugins: readonly ResolvedPlugin[]): LayoutError | null {
+  const graph = new Map(plugins.map((plugin) => [plugin.name, plugin.dependencies]));
+  for (const [plugin, dependencies] of graph) {
+    if (dependencies.includes(plugin)) return { kind: "dependency-on-itself", plugin };
+    const unknown = dependencies.find((dependency) => !graph.has(dependency));
+    if (unknown !== undefined) return { kind: "dependency-unknown", plugin, dependency: unknown };
+  }
+  const cycle = firstCycle(graph);
+  return cycle === null ? null : { kind: "dependency-cycle", cycle };
+}
+
+function firstCycle(graph: ReadonlyMap<string, readonly string[]>): readonly string[] | null {
+  const settled = new Set<string>();
+  const walk = (plugin: string, path: readonly string[]): readonly string[] | null => {
+    if (path.includes(plugin)) return [...path.slice(path.indexOf(plugin)), plugin];
+    if (settled.has(plugin)) return null;
+    for (const dependency of graph.get(plugin) ?? []) {
+      const cycle = walk(dependency, [...path, plugin]);
+      if (cycle !== null) return cycle;
+    }
+    settled.add(plugin);
+    return null;
+  };
+  for (const plugin of graph.keys()) {
+    const cycle = walk(plugin, []);
+    if (cycle !== null) return cycle;
+  }
+  return null;
 }
 
 async function listPluginFolders(pluginsDir: string): Promise<readonly string[]> {
@@ -140,6 +182,7 @@ async function resolvePlugin(
     manifestPath,
     manifest: manifest.value,
     hookRequires: harness.data.hookRequires ?? [],
+    dependencies: harness.data.dependencies ?? [],
     hooksDir: join(pluginDir, "hooks"),
   });
 }

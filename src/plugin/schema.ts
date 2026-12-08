@@ -59,6 +59,7 @@ export type ExtensionBlock = z.infer<typeof ExtensionBlockSchema>;
 export const HarnessExtensionSchema = z
   .object({
     hookRequires: z.array(HookRequirementSchema).optional(),
+    dependencies: z.array(kebabName).optional(),
   })
   .strict();
 

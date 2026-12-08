@@ -59,7 +59,8 @@ export type ReferenceViolationKind =
   | "unresolved"
   | "bareword"
   | "ref-bareword"
-  | "soft-misplaced";
+  | "soft-misplaced"
+  | "undeclared-dependency";
 
 export interface ReferenceViolation {
   readonly kind: ReferenceViolationKind;
@@ -122,6 +123,14 @@ interface BodySource {
   readonly origin: BodyOrigin;
   readonly frontmatter: boolean;
   readonly softRefs: SoftRefPlacement;
+  readonly owner: string | null;
+}
+
+type DependencyRule = (owner: string, target: string) => boolean;
+
+interface ReferenceRules {
+  readonly kinds: ReadonlyMap<string, KindConfig>;
+  readonly permitsDependency: DependencyRule;
 }
 
 export async function check(options: CheckOptions): Promise<CheckResult> {
@@ -140,6 +149,7 @@ export async function check(options: CheckOptions): Promise<CheckResult> {
   const registeredVendors = overlayVendorNames(vendors);
   const policy = await referencePolicyForRepo(layout.repoRoot);
   const localPlugins = new Set(catalog.plugins.map((p) => p.name));
+  const permitsDependency = dependencyRule(policy, catalog);
 
   const scans = await Promise.all(
     vendors.map(async (vendor) => {
@@ -154,7 +164,10 @@ export async function check(options: CheckOptions): Promise<CheckResult> {
         docRoots: options.docRoots ?? [],
         policy,
       });
-      return { bodies, ...(await checkBodies(bodies, kinds, layout.repoRoot)) };
+      return {
+        bodies,
+        ...(await checkBodies(bodies, { kinds, permitsDependency }, layout.repoRoot)),
+      };
     }),
   );
 
@@ -171,18 +184,30 @@ interface BodyFindings {
   readonly warnings: readonly Warning[];
 }
 
+function dependencyRule(policy: ReferencePolicy, catalog: Catalog): DependencyRule {
+  if (policy.dependencies === "unchecked") return () => true;
+  const declared = new Map(
+    catalog.plugins.map((plugin) => [plugin.name, new Set(plugin.dependencies)]),
+  );
+  return (owner, target) =>
+    owner === target ||
+    policy.externalPlugins.has(target) ||
+    (declared.get(owner)?.has(target) ?? false);
+}
+
 async function checkBodies(
   bodies: readonly BodySource[],
-  kinds: ReadonlyMap<string, KindConfig>,
+  rules: ReferenceRules,
   repoRoot: string,
 ): Promise<BodyFindings> {
+  const { kinds } = rules;
   const haystacks = bypassHaystacks(kinds);
   const leafIndex = buildLeafIndex(haystacks);
   const violations: ReferenceViolation[] = [];
   const warnings: Warning[] = [];
   for (const source of bodies) {
     const skip = nonReferenceSpans(source.body);
-    const { violations: refViolations, warnings: refWarnings } = validateBody(source, kinds);
+    const { violations: refViolations, warnings: refWarnings } = validateBody(source, rules);
     violations.push(...refViolations);
     warnings.push(...refWarnings);
     violations.push(...findBarewordBypasses(source, leafIndex, skip));
@@ -329,6 +354,7 @@ async function collectBodySources(scope: BodyScope): Promise<readonly BodySource
         origin: file.origin,
         frontmatter: file.frontmatter ?? false,
         softRefs: file.softRefs ?? "rejected",
+        owner: file.owner,
       }),
     ),
   );
@@ -350,6 +376,7 @@ async function collectDocBodies(
         bodyOffset: 0,
         refBoundary: null,
         origin: { role: "doc" },
+        owner: null,
       });
     }
   }
@@ -385,6 +412,7 @@ interface CollectedBody {
   readonly origin: BodyOrigin;
   readonly frontmatter?: boolean;
   readonly softRefs?: SoftRefPlacement;
+  readonly owner: string | null;
 }
 
 const SKILL_ENTRY = /^skills\/[^/]+\/SKILL\.md$/;
@@ -400,7 +428,7 @@ async function collectPluginBodies(
     markdown
       .filter(([rel]) => SKILL_ENTRY.test(rel))
       .map(async ([rel, physical]) =>
-        loadSkillBodies({ logical: join(plugin.pluginDir, rel), physical }, plugin.pluginDir, view),
+        loadSkillBodies({ logical: join(plugin.pluginDir, rel), physical }, plugin, view),
       ),
   );
   const others = await Promise.all(
@@ -415,6 +443,7 @@ async function collectPluginBodies(
           refBoundary: plugin.pluginDir,
           origin: { role: rel.startsWith("commands/") ? "command" : "doc" },
           softRefs: policy.softRefFiles.has(rel) ? "allowed" : "rejected",
+          owner: plugin.name,
         }),
       ),
   );
@@ -432,9 +461,11 @@ async function* walkMarkdown(dir: string): AsyncGenerator<string> {
 
 async function loadSkillBodies(
   skillFile: SourceFile,
-  refBoundary: string,
+  plugin: ResolvedPlugin,
   view: SourceView,
 ): Promise<readonly CollectedBody[]> {
+  const refBoundary = plugin.pluginDir;
+  const owner = plugin.name;
   const dir = dirname(skillFile.logical);
   const loaded = await readSkillFile({ skillFilePath: skillFile.physical, skillDir: dir });
   if (!loaded.ok) {
@@ -451,6 +482,7 @@ async function loadSkillBodies(
     bodyOffset,
     refBoundary,
     origin,
+    owner,
   };
   const declared = skill.companions ?? [];
   const companionFile = (file: string): SourceFile => {
@@ -477,6 +509,7 @@ async function loadSkillBodies(
         bodyOffset: 0,
         refBoundary,
         origin,
+        owner,
       };
     }),
   );
@@ -485,15 +518,13 @@ async function loadSkillBodies(
     skillText,
     skillFile,
     [skill.description, ...declared.map((c) => c.summary)],
-    origin,
-    refBoundary,
+    { origin, refBoundary, owner },
   );
   const whenToUse = frontmatterBodies(
     skillText,
     skillFile,
     skill.when_to_use === undefined ? [] : [skill.when_to_use],
-    origin,
-    refBoundary,
+    { origin, refBoundary, owner },
   ).map((trigger): CollectedBody => ({ ...trigger, softRefs: "allowed" }));
   return [primary, ...companions, ...frontmatter, ...whenToUse];
 }
@@ -502,8 +533,7 @@ function frontmatterBodies(
   skillText: string,
   skillFile: SourceFile,
   values: readonly string[],
-  origin: BodyOrigin,
-  refBoundary: string,
+  provenance: Pick<CollectedBody, "origin" | "refBoundary" | "owner">,
 ): readonly CollectedBody[] {
   const bodies: CollectedBody[] = [];
   let cursor = 0;
@@ -516,8 +546,7 @@ function frontmatterBodies(
       logicalPath: skillFile.logical,
       body: value,
       bodyOffset: at,
-      refBoundary,
-      origin,
+      ...provenance,
       frontmatter: true,
     });
   }
@@ -529,7 +558,8 @@ interface ValidatedBody {
   readonly warnings: readonly UnresolvedExternalWarning[];
 }
 
-function validateBody(source: BodySource, kinds: ReadonlyMap<string, KindConfig>): ValidatedBody {
+function validateBody(source: BodySource, rules: ReferenceRules): ValidatedBody {
+  const { kinds, permitsDependency } = rules;
   const violations: ReferenceViolation[] = [];
   const warnings: UnresolvedExternalWarning[] = [];
   for (const token of parsePlaceholders(source.body)) {
@@ -548,10 +578,18 @@ function validateBody(source: BodySource, kinds: ReadonlyMap<string, KindConfig>
       continue;
     }
 
+    const plugin = token.value.slice(0, token.value.indexOf(":"));
+    if (source.owner !== null && !permitsDependency(source.owner, plugin)) {
+      violations.push({
+        ...at,
+        kind: "undeclared-dependency",
+        message: `\`${source.owner}\` calls \`${token.value}\` but does not depend on \`${plugin}\` — add it to extensions.harness.dependencies in ${source.owner}/plugin.json, list it under references.externalPlugins in harness.yaml, or name it with a soft reference from a router`,
+      });
+    }
+
     if (kind.haystack.has(token.value)) continue;
 
     const suggestion = closestMatch(token.value, [...kind.haystack]);
-    const plugin = token.value.slice(0, token.value.indexOf(":"));
     if (kind.localPlugins.has(plugin)) {
       violations.push({
         ...at,

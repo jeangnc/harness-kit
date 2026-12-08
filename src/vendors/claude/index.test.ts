@@ -117,6 +117,7 @@ test("claudeVendor.emitCatalog lists discovered plugins with relative sources an
         description: `${name} plugin`,
       },
       hookRequires: [],
+      dependencies: [],
       hooksDir: `/repo/plugins/${name}/hooks`,
     });
     const catalog: Catalog = {

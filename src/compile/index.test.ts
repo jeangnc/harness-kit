@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
+import { deepEqual } from "node:assert/strict";
 import {
   mkdtempSync,
   rmSync,
@@ -1457,6 +1458,27 @@ test("compile emits object-form extensions.claude dependencies into the claude p
       await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
       const manifest = readJson(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json"));
       assert.deepEqual(manifest["dependencies"], dependencies);
+    },
+  );
+});
+
+test("compile emits extensions.harness dependencies ahead of claude-only ones in the claude plugin manifest", async () => {
+  const external = { name: "tdd-pack", marketplace: "claude-plugins-official" };
+  await withPluginFixture(
+    {
+      manifest: pluginManifest("foo", {
+        extensions: {
+          harness: { dependencies: ["other"] },
+          claude: { dependencies: ["other", external] },
+        },
+      }),
+      extraFiles: { "skills/bar/SKILL.md": skillMarkdown("bar", "see {{skill:other:tdd}}\n") },
+    },
+    async (repoRoot, distRoot) => {
+      makeStubSkill(repoRoot, "other", "tdd");
+      await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
+      const manifest = readJson(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json"));
+      deepEqual(manifest["dependencies"], ["other", external]);
     },
   );
 });

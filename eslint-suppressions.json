@@ -174,11 +174,6 @@
       "count": 35
     }
   },
-  "src/layout/index.test.ts": {
-    "tenets/destructure-dot-access": {
-      "count": 26
-    }
-  },
   "src/link/applier.test.ts": {
     "tenets/destructure-dot-access": {
       "count": 20

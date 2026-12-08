@@ -49,7 +49,12 @@ interface LocalFixture {
   readonly agents?: readonly LocalAgentFile[];
   readonly dependencies?: Readonly<Record<string, readonly string[]>>;
   readonly docs?: readonly LocalDocFile[];
-  readonly softRefFiles?: readonly string[];
+  readonly harnessDependencies?: Readonly<Record<string, readonly string[]>>;
+  readonly references?: {
+    readonly softRefFiles?: readonly string[];
+    readonly dependencies?: "enforced" | "unchecked";
+    readonly externalPlugins?: readonly string[];
+  };
 }
 
 async function withLocalSrcFixture<T>(
@@ -62,6 +67,7 @@ async function withLocalSrcFixture<T>(
   for (const c of fixture.commands ?? []) pluginNames.add(c.plugin);
   for (const a of fixture.agents ?? []) pluginNames.add(a.plugin);
   for (const p of Object.keys(fixture.dependencies ?? {})) pluginNames.add(p);
+  for (const p of Object.keys(fixture.harnessDependencies ?? {})) pluginNames.add(p);
   for (const plugin of pluginNames) {
     const pluginDir = join(repoRoot, "plugins", plugin);
     mkdirSync(pluginDir, { recursive: true });
@@ -73,6 +79,8 @@ async function withLocalSrcFixture<T>(
     };
     const deps = fixture.dependencies?.[plugin];
     if (deps && deps.length > 0) manifest["extensions"] = { claude: { dependencies: deps } };
+    const declared = fixture.harnessDependencies?.[plugin];
+    if (declared) manifest["extensions"] = { harness: { dependencies: declared } };
     writeFileSync(join(pluginDir, "plugin.json"), JSON.stringify(manifest, null, 2) + "\n");
   }
   for (const file of fixture.skills ?? []) {
@@ -117,9 +125,7 @@ async function withLocalSrcFixture<T>(
     writeFileSync(join(repoRoot, "plugins", doc.plugin, doc.file), doc.body);
   }
   const references =
-    fixture.softRefFiles === undefined
-      ? ""
-      : `references: { softRefFiles: ${JSON.stringify(fixture.softRefFiles)} }\n`;
+    fixture.references === undefined ? "" : `references: ${JSON.stringify(fixture.references)}\n`;
   writeFileSync(
     join(repoRoot, "harness.yaml"),
     `marketplace: check-local-test\nowner:\n  name: harness-kit-tests\nvendors: { claude: { ref: harness/claude } }\n${references}`,
@@ -1260,7 +1266,7 @@ test("check accepts a soft skill ref in a file listed under references.softRefFi
       docs: [
         { plugin: "dev", file: "auto-invoke.md", body: "tickets: {{skill?:support:triage}}\n" },
       ],
-      softRefFiles: ["auto-invoke.md"],
+      references: { softRefFiles: ["auto-invoke.md"] },
     },
     async (repoRoot) => {
       const result = await check({ repoRoot, sources: NO_INSTALLED });
@@ -1310,4 +1316,121 @@ test("check fails a soft skill ref that only an installed plugin could satisfy",
       },
     );
   });
+});
+
+const BASE_SKILL: LocalSkillFile = { plugin: "base", skill: "scope", body: "body\n" };
+const CALLING_BASE: LocalSkillFile = {
+  plugin: "dev",
+  skill: "ship",
+  body: "run {{skill:base:scope}}\n",
+};
+
+test("check ignores undeclared cross-plugin calls while dependencies are unchecked", async () => {
+  await withLocalSrcFixture({ skills: [BASE_SKILL, CALLING_BASE] }, async (repoRoot) => {
+    const result = await check({ repoRoot, sources: NO_INSTALLED });
+    deepEqual([...result.violations], []);
+  });
+});
+
+test("check fails a call into a plugin the caller does not depend on once dependencies are enforced", async () => {
+  await withLocalSrcFixture(
+    { skills: [BASE_SKILL, CALLING_BASE], references: { dependencies: "enforced" } },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual(
+        result.violations.map((violation) => violation.kind),
+        ["undeclared-dependency"],
+      );
+      match(result.violations[0]!.message, /`dev` calls `base:scope`/);
+    },
+  );
+});
+
+test("check accepts a call into a declared dependency when dependencies are enforced", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [BASE_SKILL, CALLING_BASE],
+      harnessDependencies: { dev: ["base"] },
+      references: { dependencies: "enforced" },
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual([...result.violations], []);
+    },
+  );
+});
+
+test("check fails a call that reaches a plugin only through another dependency", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        BASE_SKILL,
+        { plugin: "dev", skill: "ship", body: "body\n" },
+        { plugin: "red-team", skill: "advance", body: "run {{skill:base:scope}}\n" },
+      ],
+      harnessDependencies: { dev: ["base"], "red-team": ["dev"] },
+      references: { dependencies: "enforced" },
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual(
+        result.violations.map((violation) => violation.kind),
+        ["undeclared-dependency"],
+      );
+    },
+  );
+});
+
+test("check accepts a call into a declared external plugin when dependencies are enforced", async () => {
+  await withInstalledFixture([{ plugin: "slack", skill: "post" }], async (sources) => {
+    await withLocalSrcFixture(
+      {
+        skills: [{ plugin: "dev", skill: "ship", body: "run {{skill:slack:post}}\n" }],
+        references: { dependencies: "enforced", externalPlugins: ["slack"] },
+      },
+      async (repoRoot) => {
+        const result = await check({ repoRoot, sources });
+        deepEqual([...result.violations], []);
+      },
+    );
+  });
+});
+
+test("check fails a call into an undeclared external plugin when dependencies are enforced", async () => {
+  await withInstalledFixture([{ plugin: "slack", skill: "post" }], async (sources) => {
+    await withLocalSrcFixture(
+      {
+        skills: [{ plugin: "dev", skill: "ship", body: "run {{skill:slack:post}}\n" }],
+        references: { dependencies: "enforced" },
+      },
+      async (repoRoot) => {
+        const result = await check({ repoRoot, sources });
+        deepEqual(
+          result.violations.map((violation) => violation.kind),
+          ["undeclared-dependency"],
+        );
+      },
+    );
+  });
+});
+
+test("check lets a soft ref cross plugins without a declared dependency", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        SOFT_TARGET,
+        {
+          plugin: "dev",
+          skill: "classify",
+          body: "body\n",
+          whenToUse: "Not for tickets: {{skill?:support:triage}}.",
+        },
+      ],
+      references: { dependencies: "enforced" },
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual([...result.violations], []);
+    },
+  );
 });

@@ -6,6 +6,8 @@ How to author skills — their format, vendor overlays, composing with includes,
 
 Skills are auto-discovered by walking `plugins/<plugin>/skills/<name>/SKILL.md`. Each plugin folder needs a `plugin.json` ([catalog.md](./catalog.md#plugin-manifest-pluginspluginpluginjson)). The `name` field in frontmatter must match the skill's folder name.
 
+Frontmatter keys are `name`, `description`, `companions`, and three optional ones Claude reads: `when_to_use` (single line; trigger phrases and boundaries), `user-invocable` (boolean), and `argument-hint` (single line). `description` and `when_to_use` may not exceed 1,024 characters together. Claude's build emits all three. Codex's build appends `when_to_use` to `description` and drops the other two. Any other key fails the build.
+
 ```md
 <!-- SKILL.md -->
 ---
@@ -124,6 +126,10 @@ Three reference kinds — `skill`, `command`, `agent` — each resolve against t
 
 Both `harness build` and `harness check` share one rule, keyed on who owns the reference's plugin. An unresolved **internal** reference — one whose plugin is part of this marketplace, but whose artifact is missing — **fails**: it's your own broken link. An unresolved **external** reference — to a vendor, installed, or otherwise-unknown plugin — only **warns**, so the build stays green on a machine without those plugins installed. A malformed value (not `<plugin>:<name>` shape) is always a hard error.
 
+### Soft references
+
+`{{skill?:<plugin>:<name>}}` (likewise `command?`, `agent?`) names an artifact another plugin owns without calling it. It renders as plain words — `the <name> skill in <plugin>, if installed` — so the reader gets no handle to invoke. The target must exist in this marketplace; a miss fails both `build` and `check`. `harness check` rejects a soft reference anywhere except a skill's `when_to_use` and the files listed under `references.softRefFiles` in `harness.yaml`. Soft references are exempt from the dependency rule in [catalog.md](./catalog.md#harnessyaml).
+
 Writing a reference raw — as the rendered `<plugin>:<name>` handle — instead of through its placeholder bypasses all of this; `harness check` warns (without failing) when it spots one. See [cli.md](./cli.md#harness-check).
 
 | Placeholder | Renders to | Validation |
@@ -131,6 +137,7 @@ Writing a reference raw — as the rendered `<plugin>:<name>` handle — instead
 | `{{skill:<plugin>:<name>}}` | `` `<plugin>:<name>` `` | Resolves against local marketplace + installed plugins; internal-missing fails, external-missing warns |
 | `{{command:<plugin>:<name>}}` | `` `/<plugin>:<name>` `` | Resolves against local marketplace + installed plugins; internal-missing fails, external-missing warns |
 | `{{agent:<plugin>:<name>}}` | `` `<plugin>:<name>` `` | Resolves against local marketplace + installed plugins; internal-missing fails, external-missing warns |
+| `{{skill?:<plugin>:<name>}}` (also `command?`, `agent?`) | `the <name> skill in <plugin>, if installed` | Local marketplace only; missing fails; allowed only in `when_to_use` and `references.softRefFiles` |
 | `{{ref:<relative-path>}}` | `` `<relative-path>` `` | Must be a file under the skill directory |
 | `{{include:<path>}}` | Inlined content of the target file | Relative, `#`repo-root, or `@name` alias; any extension, anywhere; no cycles |
 | `{{companions}}` | Companion files section | Required iff companions are declared |

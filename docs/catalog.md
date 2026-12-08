@@ -19,6 +19,10 @@ vendors:
     ref: harness/codex
 roots: # optional — named include aliases
   shared: shared
+references: # optional — reference rules for harness check
+  dependencies: enforced
+  externalPlugins: [slack]
+  softRefFiles: [auto-invoke.md]
 ```
 
 - `marketplace` (required) — kebab-case catalog name. Users install plugins as `<plugin>@<marketplace>`.
@@ -27,6 +31,10 @@ roots: # optional — named include aliases
   - `ref` (required) — git branch that `harness publish` writes and remote installs read. Each vendor needs its own. Avoid `claude` and `codex`: Claude Code and Codex create `claude/<slug>` and `codex/<slug>` branches, and git cannot hold a branch next to a folder of the same name.
   - `catalog` — fields merged into that vendor's catalog as-is. They cannot override `name` or `owner`.
 - `roots` — name → repo-relative path. Reachable from markdown as `{{include:@<name>/…}}`. See [authoring.md](./authoring.md#composing-with-includes).
+- `references` — rules `harness check` applies to `{{skill:}}` / `{{command:}}` / `{{agent:}}` references.
+  - `dependencies` — `unchecked` (default) or `enforced`. When enforced, a plugin may call only itself, a plugin listed in its own `extensions.harness.dependencies`, or a plugin listed under `externalPlugins`. Dependencies are not transitive.
+  - `externalPlugins` — plugins outside this marketplace that any plugin may call.
+  - `softRefFiles` — plugin-relative paths, applied to every plugin, where soft references are allowed. See [authoring.md](./authoring.md#soft-references).
 
 Unknown keys fail the build. There is no `repository` key; remote installs read the GitHub repository from `GITHUB_REPOSITORY` or the `origin` remote. `harness.yml` also works, but not both.
 
@@ -77,6 +85,10 @@ Merged into the emitted `.claude-plugin/plugin.json` as top-level fields.
 ### `extensions.harness.hookRequires: [{ event, skill | command | agent }]`
 
 Declares that a hook depends on a specific skill, command, or agent. Each entry sets exactly one of `skill`, `command`, or `agent` as `<plugin>:<name>`. The build checks each requirement against the local artifacts for every vendor, so a typo fails the build instead of surfacing as a runtime "skill not found".
+
+### `extensions.harness.dependencies: [<plugin>]`
+
+The plugins in this marketplace that this plugin calls. Every command rejects a name that is not a local plugin, a plugin that lists itself, and a cycle. Claude's manifest gets the list as `dependencies`, ahead of any entries under `extensions.claude.dependencies` (use those for plugins from another marketplace). Codex has no dependency field, so its manifest omits it. `harness check` holds references to this list once `references.dependencies` is `enforced`.
 
 ## Vendor catalogs
 

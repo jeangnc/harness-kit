@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { strict as assert } from "node:assert";
+import { deepEqual, equal, fail, ok } from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,7 +31,7 @@ function manifestFor(name: string, extra: Record<string, unknown> = {}): Record<
 
 test("layoutAt places plugins, configs, and the build dir under the repo root", () => {
   const layout = layoutAt("/repo");
-  assert.deepEqual(layout, {
+  deepEqual(layout, {
     repoRoot: "/repo",
     pluginsDir: "/repo/plugins",
     configsDir: "/repo/configs",
@@ -44,8 +44,8 @@ test("loadCatalog discovers every plugin folder sorted by name", async () => {
     writePlugin(repoRoot, "zeta", manifestFor("zeta"));
     writePlugin(repoRoot, "alpha", manifestFor("alpha"));
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (!result.ok) assert.fail(JSON.stringify(result.error));
-    assert.deepEqual(
+    if (!result.ok) fail(JSON.stringify(result.error));
+    deepEqual(
       result.value.plugins.map((plugin) => plugin.name),
       ["alpha", "zeta"],
     );
@@ -55,9 +55,9 @@ test("loadCatalog discovers every plugin folder sorted by name", async () => {
 test("loadCatalog takes marketplace name and owner from harness.yaml", async () => {
   await withRepo(async (repoRoot) => {
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (!result.ok) assert.fail(JSON.stringify(result.error));
-    assert.equal(result.value.name, "test-marketplace");
-    assert.deepEqual(result.value.owner, { name: "Acme" });
+    if (!result.ok) fail(JSON.stringify(result.error));
+    equal(result.value.name, "test-marketplace");
+    deepEqual(result.value.owner, { name: "Acme" });
   });
 });
 
@@ -65,11 +65,11 @@ test("loadCatalog resolves conventional content dirs inside the plugin folder", 
   await withRepo(async (repoRoot) => {
     writePlugin(repoRoot, "foo", manifestFor("foo"));
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (!result.ok) assert.fail(JSON.stringify(result.error));
+    if (!result.ok) fail(JSON.stringify(result.error));
     const [plugin] = result.value.plugins;
-    assert.ok(plugin);
-    assert.equal(plugin.manifestPath, join(repoRoot, "plugins/foo/plugin.json"));
-    assert.equal(plugin.hooksDir, join(repoRoot, "plugins/foo/hooks"));
+    ok(plugin);
+    equal(plugin.manifestPath, join(repoRoot, "plugins/foo/plugin.json"));
+    equal(plugin.hooksDir, join(repoRoot, "plugins/foo/hooks"));
   });
 });
 
@@ -77,8 +77,8 @@ test("loadCatalog ignores dot-prefixed folders under plugins", async () => {
   await withRepo(async (repoRoot) => {
     mkdirSync(join(repoRoot, "plugins/.cache"), { recursive: true });
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (!result.ok) assert.fail(JSON.stringify(result.error));
-    assert.equal(result.value.plugins.length, 0);
+    if (!result.ok) fail(JSON.stringify(result.error));
+    equal(result.value.plugins.length, 0);
   });
 });
 
@@ -86,8 +86,8 @@ test("loadCatalog fails when a plugin folder has no plugin.json", async () => {
   await withRepo(async (repoRoot) => {
     mkdirSync(join(repoRoot, "plugins/foo"), { recursive: true });
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (result.ok) assert.fail("expected error");
-    assert.equal(result.error.kind, "manifest-missing");
+    if (result.ok) fail("expected error");
+    equal(result.error.kind, "manifest-missing");
   });
 });
 
@@ -96,8 +96,8 @@ test("loadCatalog fails when plugin.json is not valid JSON", async () => {
     mkdirSync(join(repoRoot, "plugins/foo"), { recursive: true });
     writeFileSync(join(repoRoot, "plugins/foo/plugin.json"), "{");
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (result.ok) assert.fail("expected error");
-    assert.equal(result.error.kind, "manifest-unreadable");
+    if (result.ok) fail("expected error");
+    equal(result.error.kind, "manifest-unreadable");
   });
 });
 
@@ -105,8 +105,8 @@ test("loadCatalog fails when plugin.json omits the Agent Plugins $schema", async
   await withRepo(async (repoRoot) => {
     writePlugin(repoRoot, "foo", { name: "foo", version: "1.0.0", description: "demo" });
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (result.ok) assert.fail("expected error");
-    assert.equal(result.error.kind, "manifest-invalid");
+    if (result.ok) fail("expected error");
+    equal(result.error.kind, "manifest-invalid");
   });
 });
 
@@ -114,8 +114,8 @@ test("loadCatalog fails when plugin.json carries a vendor field at the top level
   await withRepo(async (repoRoot) => {
     writePlugin(repoRoot, "foo", manifestFor("foo", { dependencies: ["bar"] }));
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (result.ok) assert.fail("expected error");
-    assert.equal(result.error.kind, "manifest-invalid");
+    if (result.ok) fail("expected error");
+    equal(result.error.kind, "manifest-invalid");
   });
 });
 
@@ -123,8 +123,8 @@ test("loadCatalog fails when the manifest name differs from its folder", async (
   await withRepo(async (repoRoot) => {
     writePlugin(repoRoot, "foo", manifestFor("bar"));
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (result.ok) assert.fail("expected error");
-    assert.equal(result.error.kind, "plugin-name-mismatch");
+    if (result.ok) fail("expected error");
+    equal(result.error.kind, "plugin-name-mismatch");
   });
 });
 
@@ -133,8 +133,8 @@ test("loadCatalog reads hookRequires from extensions.harness", async () => {
     const hookRequires = [{ event: "SessionStart", skill: "foo:bar" }];
     writePlugin(repoRoot, "foo", manifestFor("foo", { extensions: { harness: { hookRequires } } }));
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (!result.ok) assert.fail(JSON.stringify(result.error));
-    assert.deepEqual(result.value.plugins[0]?.hookRequires, hookRequires);
+    if (!result.ok) fail(JSON.stringify(result.error));
+    deepEqual(result.value.plugins[0]?.hookRequires, hookRequires);
   });
 });
 
@@ -142,7 +142,69 @@ test("loadCatalog fails when extensions.harness has an unknown key", async () =>
   await withRepo(async (repoRoot) => {
     writePlugin(repoRoot, "foo", manifestFor("foo", { extensions: { harness: { bogus: 1 } } }));
     const result = await loadCatalog(layoutAt(repoRoot), config);
-    if (result.ok) assert.fail("expected error");
-    assert.equal(result.error.kind, "manifest-invalid");
+    if (result.ok) fail("expected error");
+    equal(result.error.kind, "manifest-invalid");
+  });
+});
+
+function dependingOn(name: string, dependencies: readonly string[]): Record<string, unknown> {
+  return manifestFor(name, { extensions: { harness: { dependencies } } });
+}
+
+test("loadCatalog reads dependencies from extensions.harness", async () => {
+  await withRepo(async (repoRoot) => {
+    writePlugin(repoRoot, "base", manifestFor("base"));
+    writePlugin(repoRoot, "dev", dependingOn("dev", ["base"]));
+    const result = await loadCatalog(layoutAt(repoRoot), config);
+    if (!result.ok) fail(JSON.stringify(result.error));
+    deepEqual(
+      result.value.plugins.map((plugin) => [plugin.name, plugin.dependencies]),
+      [
+        ["base", []],
+        ["dev", ["base"]],
+      ],
+    );
+  });
+});
+
+test("loadCatalog fails when a plugin depends on a plugin outside the marketplace", async () => {
+  await withRepo(async (repoRoot) => {
+    writePlugin(repoRoot, "dev", dependingOn("dev", ["ghost"]));
+    const result = await loadCatalog(layoutAt(repoRoot), config);
+    if (result.ok) fail("expected error");
+    deepEqual(result.error, { kind: "dependency-unknown", plugin: "dev", dependency: "ghost" });
+  });
+});
+
+test("loadCatalog fails when a plugin depends on itself", async () => {
+  await withRepo(async (repoRoot) => {
+    writePlugin(repoRoot, "dev", dependingOn("dev", ["dev"]));
+    const result = await loadCatalog(layoutAt(repoRoot), config);
+    if (result.ok) fail("expected error");
+    deepEqual(result.error, { kind: "dependency-on-itself", plugin: "dev" });
+  });
+});
+
+test("loadCatalog fails when plugin dependencies form a cycle", async () => {
+  await withRepo(async (repoRoot) => {
+    writePlugin(repoRoot, "base", dependingOn("base", ["support"]));
+    writePlugin(repoRoot, "dev", dependingOn("dev", ["base"]));
+    writePlugin(repoRoot, "support", dependingOn("support", ["dev"]));
+    const result = await loadCatalog(layoutAt(repoRoot), config);
+    if (result.ok) fail("expected error");
+    deepEqual(result.error, {
+      kind: "dependency-cycle",
+      cycle: ["base", "support", "dev", "base"],
+    });
+  });
+});
+
+test("loadCatalog accepts two plugins that share a dependency", async () => {
+  await withRepo(async (repoRoot) => {
+    writePlugin(repoRoot, "base", manifestFor("base"));
+    writePlugin(repoRoot, "dev", dependingOn("dev", ["base"]));
+    writePlugin(repoRoot, "red-team", dependingOn("red-team", ["base", "dev"]));
+    const result = await loadCatalog(layoutAt(repoRoot), config);
+    equal(result.ok, true);
   });
 });
