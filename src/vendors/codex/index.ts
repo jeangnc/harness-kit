@@ -74,59 +74,84 @@ export function makeVendor(homePath: string): Vendor {
 }
 
 async function refreshPlugins(ctx: VendorInstallContext, native: Invocation): Promise<void> {
-  const { source } = ctx;
-  if (source.kind === "local") {
-    await registerMarketplace({
-      ...native,
-      marketplace: { name: ctx.marketplace, path: vendorBuild(ctx.distRoot, VENDOR_NAME).root },
-    });
-  } else {
-    if ((await listMarketplaceNames(native)).includes(ctx.marketplace)) {
-      await removeMarketplace({ ...native, marketplace: ctx.marketplace });
-    }
-    await registerGitMarketplace({
-      ...native,
-      marketplace: { name: ctx.marketplace, repository: source.repository.slug, ref: source.ref },
-    });
-    await upgradeMarketplace({ ...native, marketplace: ctx.marketplace });
-  }
+  const source = pluginSource(ctx, native);
+  await source.register();
   const entries = await listMarketplacePlugins({ ...native, marketplace: ctx.marketplace });
   for (const plugin of ctx.plugins) {
     const entry = entries.find((candidate) => candidate.name === plugin.name);
-    if (!entry?.enabled) {
-      if (entry?.installed) ctx.log(skippedDisabled(source, plugin, entry.version));
-      continue;
+    if (entry?.enabled) {
+      await source.install(plugin);
+    } else if (entry?.installed) {
+      ctx.log(
+        `[codex] skipped disabled ${plugin.name}@${entry.version}; enable it in Codex to ${source.updateOffer(plugin)}`,
+      );
     }
-    ctx.log(await installFromSource(ctx, native, plugin));
   }
 }
 
-function skippedDisabled(
-  source: InstallSource,
-  plugin: DiscoveredVendorPlugin,
-  installedVersion: string,
-): string {
-  const skipped = `[codex] skipped disabled ${plugin.name}@${installedVersion}`;
-  return source.kind === "local"
-    ? `${skipped}; enable it in Codex to receive ${plugin.version}`
-    : `${skipped}; enable it in Codex to update it from ${source.ref}`;
+interface PluginSource {
+  readonly register: () => Promise<void>;
+  readonly install: (plugin: DiscoveredVendorPlugin) => Promise<void>;
+  readonly updateOffer: (plugin: DiscoveredVendorPlugin) => string;
 }
 
-async function installFromSource(
+function pluginSource(ctx: VendorInstallContext, native: Invocation): PluginSource {
+  switch (ctx.source.kind) {
+    case "local":
+      return localSource(ctx, native);
+    case "remote":
+      return remoteSource(ctx, native, ctx.source);
+  }
+}
+
+function localSource(ctx: VendorInstallContext, native: Invocation): PluginSource {
+  return {
+    async register() {
+      await registerMarketplace({
+        ...native,
+        marketplace: { name: ctx.marketplace, path: vendorBuild(ctx.distRoot, VENDOR_NAME).root },
+      });
+    },
+    async install(plugin) {
+      await installPlugin({
+        ...native,
+        plugin: { key: `${plugin.name}@${ctx.marketplace}`, version: plugin.version },
+      });
+      ctx.log(`[codex] installed ${plugin.name} through Codex`);
+    },
+    updateOffer: (plugin) => `receive ${plugin.version}`,
+  };
+}
+
+function remoteSource(
   ctx: VendorInstallContext,
   native: Invocation,
-  plugin: DiscoveredVendorPlugin,
-): Promise<string> {
-  const key = `${plugin.name}@${ctx.marketplace}`;
-  if (ctx.source.kind === "local") {
-    await installPlugin({ ...native, plugin: { key, version: plugin.version } });
-    return `[codex] installed ${plugin.name} through Codex`;
-  }
-  const published = await addPlugin({ ...native, key });
-  const installed = `[codex] installed ${plugin.name}@${published} from ${ctx.source.ref}`;
-  return published === plugin.version
-    ? installed
-    : `${installed}; local build is ${plugin.version}`;
+  source: Extract<InstallSource, { kind: "remote" }>,
+): PluginSource {
+  return {
+    async register() {
+      if ((await listMarketplaceNames(native)).includes(ctx.marketplace)) {
+        await removeMarketplace({ ...native, marketplace: ctx.marketplace });
+      }
+      await registerGitMarketplace({
+        ...native,
+        marketplace: {
+          name: ctx.marketplace,
+          repository: source.repository.slug,
+          ref: source.ref,
+        },
+      });
+      await upgradeMarketplace({ ...native, marketplace: ctx.marketplace });
+    },
+    async install(plugin) {
+      const published = await addPlugin({ ...native, key: `${plugin.name}@${ctx.marketplace}` });
+      const installed = `[codex] installed ${plugin.name}@${published} from ${source.ref}`;
+      ctx.log(
+        published === plugin.version ? installed : `${installed}; local build is ${plugin.version}`,
+      );
+    },
+    updateOffer: () => `update it from ${source.ref}`,
+  };
 }
 
 export const vendor: Vendor = makeVendor(process.env["CODEX_HOME"] ?? join(homedir(), ".codex"));

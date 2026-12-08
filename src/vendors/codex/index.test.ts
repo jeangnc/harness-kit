@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { vendor as codexVendor, makeVendor } from "./index.js";
-import type { VendorInstallContext } from "../../vendor/schema.js";
+import type { InstallSource, VendorInstallContext } from "../../vendor/schema.js";
+
+const remoteSource: InstallSource = {
+  kind: "remote",
+  repository: { owner: "foo", name: "bar", slug: "foo/bar" },
+  ref: "harness/codex",
+};
 
 function fixture(
   entries: ReadonlyArray<{
@@ -122,11 +128,7 @@ test("remote installation registers the codex ref of the repository before upgra
   const { ctx, calls, vendor } = fixture([]);
   await vendor.install({
     ...ctx,
-    source: {
-      kind: "remote",
-      repository: { owner: "foo", name: "bar", slug: "foo/bar" },
-      ref: "harness/codex",
-    },
+    source: remoteSource,
   });
   deepEqual(calls.slice(0, 3), [
     ["codex", "plugin", "marketplace", "list", "--json"],
@@ -143,11 +145,7 @@ test("remote refresh re-registers an existing marketplace so a changed ref takes
   const { ctx, calls, vendor } = fixture([], ["foo-market"]);
   await vendor.refresh({
     ...ctx,
-    source: {
-      kind: "remote",
-      repository: { owner: "foo", name: "bar", slug: "foo/bar" },
-      ref: "harness/codex",
-    },
+    source: remoteSource,
   });
   deepEqual(calls.slice(1, 3), [
     ["codex", "plugin", "marketplace", "remove", "foo-market", "--json"],
@@ -224,11 +222,7 @@ test("remote marketplace errors stop plugin installation", async () => {
   await rejects(
     vendor.install({
       ...ctx,
-      source: {
-        kind: "remote",
-        repository: { owner: "foo", name: "bar", slug: "foo/bar" },
-        ref: "harness/codex",
-      },
+      source: remoteSource,
       run: async (_cmd, args) =>
         JSON.stringify(
           args[2] === "list"
@@ -256,12 +250,6 @@ test("native installation rejects an unexpected installed version", async () => 
     /expected foo@foo-market at version 2.0.0/,
   );
 });
-
-const remoteSource = {
-  kind: "remote",
-  repository: { owner: "foo", name: "bar", slug: "foo/bar" },
-  ref: "harness/codex",
-} as const;
 
 async function remoteRefreshPublishing(version: string): Promise<readonly string[]> {
   const { ctx, vendor } = fixture([
@@ -309,11 +297,11 @@ test("remote refresh keeps installing later plugins after a version difference",
     plugins: [...ctx.plugins, { name: "bar", version: "2.0.0", path: "/tmp/foo/dist/bar" }],
     run: async (cmd, args) => {
       if (args[1] !== "add") return run(cmd, args);
-      added.push(args[2]!);
+      added.push(args.join(" "));
       return JSON.stringify({ version: "1.0.0" });
     },
   });
-  deepEqual(added, ["foo@foo-market", "bar@foo-market"]);
+  deepEqual(added, ["plugin add foo@foo-market --json", "plugin add bar@foo-market --json"]);
 });
 
 test("remote refresh skips a disabled plugin without promising the local version", async () => {
