@@ -1,5 +1,8 @@
+export type ReferenceStrength = "hard" | "soft";
+
 export interface Placeholder {
   readonly prefix: string;
+  readonly strength: ReferenceStrength;
   readonly value: string | null;
   readonly raw: string;
   readonly start: number;
@@ -18,7 +21,11 @@ export type SubstituteResult =
   | { ok: true; rendered: string; warnings: readonly string[] }
   | { ok: false; errors: string[] };
 
-const TOKEN_PATTERN = /\{\{([a-z][a-z0-9-]*)(?::([^{}\n]+?))?\}\}/g;
+const TOKEN_PATTERN = /\{\{([a-z][a-z0-9-]*)(\?)?(?::([^{}\n]+?))?\}\}/g;
+
+export function softPrefix(prefix: string): string {
+  return `${prefix}?`;
+}
 
 export function parsePlaceholders(body: string): Placeholder[] {
   const tokens: Placeholder[] = [];
@@ -29,7 +36,8 @@ export function parsePlaceholders(body: string): Placeholder[] {
     const start = match.index;
     tokens.push({
       prefix,
-      value: match[2] ?? null,
+      strength: match[2] === undefined ? "hard" : "soft",
+      value: match[3] ?? null,
       raw,
       start,
       end: start + raw.length,
@@ -48,11 +56,10 @@ export function substitute(body: string, registry: ValidatorRegistry): Substitut
   let cursor = 0;
   for (const token of tokens) {
     rendered += body.slice(cursor, token.start);
-    const validator = registry[token.prefix];
+    const key = token.strength === "soft" ? softPrefix(token.prefix) : token.prefix;
+    const validator = registry[key];
     if (!validator) {
-      errors.push(
-        `unknown placeholder prefix "${token.prefix}" in ${token.raw} (valid: ${knownPrefixes})`,
-      );
+      errors.push(`unknown placeholder prefix "${key}" in ${token.raw} (valid: ${knownPrefixes})`);
       rendered += token.raw;
       cursor = token.end;
       continue;

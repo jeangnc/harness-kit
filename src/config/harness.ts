@@ -54,12 +54,19 @@ function refsCollide(a: string, b: string): boolean {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 }
 
+const ReferencesSchema = z
+  .object({
+    softRefFiles: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
 const HarnessConfigSchema = z
   .object({
     marketplace: kebabName,
     owner: OwnerSchema,
     vendors: VendorsSchema,
     roots: z.record(z.string().min(1), z.string().min(1)).optional(),
+    references: ReferencesSchema.optional(),
   })
   .strict();
 
@@ -127,4 +134,16 @@ export function resolveRoots(
   return Object.fromEntries(
     Object.entries(declared).map(([name, path]) => [name, resolve(repoRoot, path)]),
   );
+}
+
+export interface ReferencePolicy {
+  readonly softRefFiles: ReadonlySet<string>;
+}
+
+export async function referencePolicyForRepo(repoRoot: string): Promise<ReferencePolicy> {
+  return referencePolicy(await loadHarnessConfig(repoRoot));
+}
+
+export function referencePolicy(config: HarnessConfig): ReferencePolicy {
+  return { softRefFiles: new Set(config.references?.softRefFiles ?? []) };
 }

@@ -1,5 +1,5 @@
 import { FQ_ID } from "../ids.js";
-import type { Validator, ValidatorRegistry } from "../placeholders/index.js";
+import { softPrefix, type Validator, type ValidatorRegistry } from "../placeholders/index.js";
 import type { Companion } from "../skill/index.js";
 import type { InstalledIndex } from "../installed.js";
 import type { LocalIds } from "../layout/index.js";
@@ -44,6 +44,7 @@ export function buildRegistry(
   };
   for (const prefix of REFERENCE_PREFIXES) {
     registry[prefix] = referenceValidator(prefix, resolutionFor(prefix, localIds, installedIndex));
+    registry[softPrefix(prefix)] = softReferenceValidator(prefix, localKindIds(prefix, localIds));
   }
   return registry;
 }
@@ -80,24 +81,66 @@ function union(local: ReadonlySet<string>, installed: Iterable<string>): Readonl
 
 function referenceValidator(prefix: ReferencePrefix, kind: KindResolution): Validator {
   return (value) => {
-    if (value === null) {
-      return { ok: false, error: `expected \`{{${prefix}:<plugin>:<${prefix}>}}\`` };
-    }
-    if (!FQ_ID.test(value)) {
-      return {
-        ok: false,
-        error: `${prefix} id "${value}" must match <plugin>:<${prefix}> (kebab-case)`,
-      };
-    }
-    if (kind.haystack.has(value)) {
-      return { ok: true, rendered: kind.render(value) };
+    const parsed = parseId(prefix, value);
+    if (!parsed.ok) return parsed;
+    const { id } = parsed;
+    if (kind.haystack.has(id)) {
+      return { ok: true, rendered: kind.render(id) };
     }
     return {
       ok: true,
-      rendered: kind.render(value),
+      rendered: kind.render(id),
       warnings: [
-        `${prefix} id "${value}" — not a local ${prefix} and not found among installed plugins`,
+        `${prefix} id "${id}" — not a local ${prefix} and not found among installed plugins`,
       ],
     };
   };
+}
+
+type ParsedId =
+  | { readonly ok: true; readonly id: string }
+  | { readonly ok: false; readonly error: string };
+
+function parseId(prefix: ReferencePrefix, value: string | null): ParsedId {
+  if (value === null) {
+    return { ok: false, error: `expected \`{{${prefix}:<plugin>:<${prefix}>}}\`` };
+  }
+  if (!FQ_ID.test(value)) {
+    return {
+      ok: false,
+      error: `${prefix} id "${value}" must match <plugin>:<${prefix}> (kebab-case)`,
+    };
+  }
+  return { ok: true, id: value };
+}
+
+function softReferenceValidator(prefix: ReferencePrefix, local: ReadonlySet<string>): Validator {
+  return (value) => {
+    const parsed = parseId(prefix, value);
+    if (!parsed.ok) return parsed;
+    const { id } = parsed;
+    if (!local.has(id)) {
+      return {
+        ok: false,
+        error: `soft ${prefix} reference "${id}" must name a ${prefix} in this marketplace`,
+      };
+    }
+    return { ok: true, rendered: softRendering(prefix, id) };
+  };
+}
+
+function softRendering(prefix: ReferencePrefix, id: string): string {
+  const separator = id.indexOf(":");
+  return `the ${id.slice(separator + 1)} ${prefix} in ${id.slice(0, separator)}, if installed`;
+}
+
+function localKindIds(prefix: ReferencePrefix, localIds: LocalIds): ReadonlySet<string> {
+  switch (prefix) {
+    case "skill":
+      return localIds.skills;
+    case "command":
+      return localIds.commands;
+    case "agent":
+      return localIds.agents;
+  }
 }

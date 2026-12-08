@@ -1,6 +1,7 @@
-export { parsePlaceholders, substitute } from "./tokens.js";
+export { parsePlaceholders, softPrefix, substitute } from "./tokens.js";
 export type {
   Placeholder,
+  ReferenceStrength,
   SubstituteResult,
   Validator,
   ValidatorRegistry,

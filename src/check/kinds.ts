@@ -7,6 +7,7 @@ export interface KindConfig {
   readonly externalMissingHint: string;
   readonly malformedHint: string;
   readonly haystack: ReadonlySet<string>;
+  readonly local: ReadonlySet<string>;
   readonly localPlugins: ReadonlySet<string>;
 }
 
@@ -54,6 +55,7 @@ export function unifiedKindConfigs(
       externalMissingHint: "not found among installed plugins",
       malformedHint: malformedHint(prefix),
       haystack,
+      local: shape.local(local),
       localPlugins,
     });
   }

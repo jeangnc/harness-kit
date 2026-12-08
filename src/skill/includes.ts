@@ -117,7 +117,9 @@ async function expand(
   errors: IncludeError[],
   resolved: Set<string>,
 ): Promise<string> {
-  const tokens = parsePlaceholders(body).filter((t) => t.prefix === "include");
+  const tokens = parsePlaceholders(body).filter(
+    (t) => t.prefix === "include" && t.strength === "hard",
+  );
   if (tokens.length === 0) return body;
 
   let out = "";

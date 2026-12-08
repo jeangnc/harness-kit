@@ -13,7 +13,11 @@ import {
 } from "../skill/index.js";
 import { vendorWorkspace, type VendorWorkspace } from "../compile/trees.js";
 import type { SourceFile } from "../compile/render.js";
-import { resolveRootsForRepo } from "../config/harness.js";
+import {
+  referencePolicyForRepo,
+  resolveRootsForRepo,
+  type ReferencePolicy,
+} from "../config/harness.js";
 import { sourceView, type EffectiveTree } from "../overlay/index.js";
 import { overlayVendorNames } from "../vendor/builtins.js";
 import { resolveVendorsForRepo } from "../vendor/registry.js";
@@ -50,7 +54,12 @@ export interface CheckOptions {
   readonly sources?: readonly PluginSource[];
 }
 
-export type ReferenceViolationKind = "malformed" | "unresolved" | "bareword" | "ref-bareword";
+export type ReferenceViolationKind =
+  | "malformed"
+  | "unresolved"
+  | "bareword"
+  | "ref-bareword"
+  | "soft-misplaced";
 
 export interface ReferenceViolation {
   readonly kind: ReferenceViolationKind;
@@ -101,6 +110,8 @@ type BodyOrigin =
 
 type RefBoundary = string | null;
 
+type SoftRefPlacement = "allowed" | "rejected";
+
 interface BodySource {
   readonly body: string;
   readonly bodyOffset: number;
@@ -110,6 +121,7 @@ interface BodySource {
   readonly refBoundary: RefBoundary;
   readonly origin: BodyOrigin;
   readonly frontmatter: boolean;
+  readonly softRefs: SoftRefPlacement;
 }
 
 export async function check(options: CheckOptions): Promise<CheckResult> {
@@ -126,6 +138,7 @@ export async function check(options: CheckOptions): Promise<CheckResult> {
   const vendors = await resolveVendorsForRepo(layout.repoRoot);
   const namedRoots = await resolveRootsForRepo(layout.repoRoot);
   const registeredVendors = overlayVendorNames(vendors);
+  const policy = await referencePolicyForRepo(layout.repoRoot);
   const localPlugins = new Set(catalog.plugins.map((p) => p.name));
 
   const scans = await Promise.all(
@@ -139,6 +152,7 @@ export async function check(options: CheckOptions): Promise<CheckResult> {
         catalog,
         workspace,
         docRoots: options.docRoots ?? [],
+        policy,
       });
       return { bodies, ...(await checkBodies(bodies, kinds, layout.repoRoot)) };
     }),
@@ -292,6 +306,7 @@ interface BodyScope {
   readonly catalog: Catalog;
   readonly workspace: VendorWorkspace;
   readonly docRoots: readonly string[];
+  readonly policy: ReferencePolicy;
 }
 
 async function collectBodySources(scope: BodyScope): Promise<readonly BodySource[]> {
@@ -299,7 +314,7 @@ async function collectBodySources(scope: BodyScope): Promise<readonly BodySource
   for (const plugin of scope.catalog.plugins) {
     const tree = scope.workspace.pluginTrees.get(plugin.name);
     if (tree === undefined) continue;
-    collected.push(...(await collectPluginBodies(plugin, tree)));
+    collected.push(...(await collectPluginBodies(plugin, tree, scope.policy)));
   }
   collected.push(...(await collectDocBodies(scope.docRoots, scope.catalog)));
   return Promise.all(
@@ -313,6 +328,7 @@ async function collectBodySources(scope: BodyScope): Promise<readonly BodySource
         refBoundary: file.refBoundary,
         origin: file.origin,
         frontmatter: file.frontmatter ?? false,
+        softRefs: file.softRefs ?? "rejected",
       }),
     ),
   );
@@ -368,6 +384,7 @@ interface CollectedBody {
   readonly refBoundary: RefBoundary;
   readonly origin: BodyOrigin;
   readonly frontmatter?: boolean;
+  readonly softRefs?: SoftRefPlacement;
 }
 
 const SKILL_ENTRY = /^skills\/[^/]+\/SKILL\.md$/;
@@ -375,6 +392,7 @@ const SKILL_ENTRY = /^skills\/[^/]+\/SKILL\.md$/;
 async function collectPluginBodies(
   plugin: ResolvedPlugin,
   tree: EffectiveTree,
+  policy: ReferencePolicy,
 ): Promise<readonly CollectedBody[]> {
   const view = sourceView([tree]);
   const markdown = [...tree.files].filter(([rel]) => rel.endsWith(".md"));
@@ -396,6 +414,7 @@ async function collectPluginBodies(
           bodyOffset: 0,
           refBoundary: plugin.pluginDir,
           origin: { role: rel.startsWith("commands/") ? "command" : "doc" },
+          softRefs: policy.softRefFiles.has(rel) ? "allowed" : "rejected",
         }),
       ),
   );
@@ -461,14 +480,22 @@ async function loadSkillBodies(
       };
     }),
   );
+  const skillText = await readFile(skillFile.physical, "utf8");
   const frontmatter = frontmatterBodies(
-    await readFile(skillFile.physical, "utf8"),
+    skillText,
     skillFile,
     [skill.description, ...declared.map((c) => c.summary)],
     origin,
     refBoundary,
   );
-  return [primary, ...companions, ...frontmatter];
+  const whenToUse = frontmatterBodies(
+    skillText,
+    skillFile,
+    skill.when_to_use === undefined ? [] : [skill.when_to_use],
+    origin,
+    refBoundary,
+  ).map((trigger): CollectedBody => ({ ...trigger, softRefs: "allowed" }));
+  return [primary, ...companions, ...frontmatter, ...whenToUse];
 }
 
 function frontmatterBodies(
@@ -516,6 +543,11 @@ function validateBody(source: BodySource, kinds: ReadonlyMap<string, KindConfig>
       continue;
     }
 
+    if (token.strength === "soft") {
+      violations.push(...softViolations(source, kind, { ...at, id: token.value }));
+      continue;
+    }
+
     if (kind.haystack.has(token.value)) continue;
 
     const suggestion = closestMatch(token.value, [...kind.haystack]);
@@ -535,6 +567,43 @@ function validateBody(source: BodySource, kinds: ReadonlyMap<string, KindConfig>
     }
   }
   return { violations, warnings };
+}
+
+interface SoftReference {
+  readonly token: string;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly id: string;
+}
+
+function softViolations(
+  source: BodySource,
+  kind: KindConfig,
+  reference: SoftReference,
+): readonly ReferenceViolation[] {
+  const { id, ...at } = reference;
+  const violations: ReferenceViolation[] = [];
+  if (source.softRefs === "rejected") {
+    violations.push({
+      ...at,
+      kind: "soft-misplaced",
+      message: `soft ${kind.noun} reference to \`${id}\` outside a router — soft references are allowed only in \`when_to_use\` and in files listed under \`references.softRefFiles\` in harness.yaml; use \`{{${kind.noun}:${id}}}\` to call it`,
+    });
+  }
+  if (!kind.local.has(id)) {
+    violations.push({
+      ...at,
+      kind: "unresolved",
+      message: withSuggestion(
+        id,
+        kind.noun,
+        `${kind.internalMissingHint} — a soft reference must name a local ${kind.noun}`,
+        closestMatch(id, [...kind.local]),
+      ),
+    });
+  }
+  return violations;
 }
 
 function withSuggestion(id: string, noun: string, hint: string, suggestion: string | null): string {

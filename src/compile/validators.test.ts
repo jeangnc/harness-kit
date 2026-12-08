@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { strict as assert } from "node:assert";
+import { equal, match } from "node:assert/strict";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,9 +45,9 @@ test("ref to a file inside a dot-dir that ships nowhere fails with the unemitted
 
     const result = await substituteRef(skillDir, "./.fragments/foo.md");
 
-    assert.equal(result.ok, false);
-    assert.match(result.ok ? "" : result.errors.join("\n"), /will not emit to dist/);
-    assert.match(result.ok ? "" : result.errors.join("\n"), /\.fragments/);
+    equal(result.ok, false);
+    match(result.ok ? "" : result.errors.join("\n"), /will not emit to dist/);
+    match(result.ok ? "" : result.errors.join("\n"), /\.fragments/);
   });
 });
 
@@ -58,8 +58,8 @@ test("ref to a nested non-dot path that ships passes and renders the literal pat
 
     const result = await substituteRef(skillDir, "./shared/x.md");
 
-    assert.equal(result.ok, true);
-    assert.equal(result.ok && result.rendered, "see `./shared/x.md`");
+    equal(result.ok, true);
+    equal(result.ok && result.rendered, "see `./shared/x.md`");
   });
 });
 
@@ -69,8 +69,8 @@ test("ref to a plain in-folder companion that ships passes", async () => {
 
     const result = await substituteRef(skillDir, "./companion.md");
 
-    assert.equal(result.ok, true);
-    assert.equal(result.ok && result.rendered, "see `./companion.md`");
+    equal(result.ok, true);
+    equal(result.ok && result.rendered, "see `./companion.md`");
   });
 });
 
@@ -80,8 +80,8 @@ test("ref to a passthrough dotfile passes", async () => {
 
     const result = await substituteRef(skillDir, "./.mcp.json");
 
-    assert.equal(result.ok, true);
-    assert.equal(result.ok && result.rendered, "see `./.mcp.json`");
+    equal(result.ok, true);
+    equal(result.ok && result.rendered, "see `./.mcp.json`");
   });
 });
 
@@ -89,7 +89,33 @@ test("ref to an unemitted dot-dir path that also does not exist reports the unem
   await withSkillDir(async (skillDir) => {
     const result = await substituteRef(skillDir, "./.fragments/missing.md");
 
-    assert.equal(result.ok, false);
-    assert.match(result.ok ? "" : result.errors.join("\n"), /will not emit to dist/);
+    equal(result.ok, false);
+    match(result.ok ? "" : result.errors.join("\n"), /will not emit to dist/);
   });
+});
+
+function substituteAgainstLocal(body: string) {
+  const localIds: LocalIds = {
+    skills: new Set(["support:triage"]),
+    commands: new Set(),
+    agents: new Set(),
+  };
+  return substitute(
+    body,
+    buildRegistry(undefined, localIds, emptyInstalledIndex, new Set(), "/unused"),
+  );
+}
+
+test("a soft skill ref renders as plain words rather than an invocable handle", () => {
+  const result = substituteAgainstLocal("tickets go to {{skill?:support:triage}}.");
+  equal(result.ok, true);
+  if (result.ok) {
+    equal(result.rendered, "tickets go to the triage skill in support, if installed.");
+  }
+});
+
+test("a soft skill ref to a skill outside the marketplace fails the build", () => {
+  const result = substituteAgainstLocal("see {{skill?:superpowers:tdd}}");
+  equal(result.ok, false);
+  if (!result.ok) match(result.errors.join(" | "), /must name a skill in this marketplace/);
 });

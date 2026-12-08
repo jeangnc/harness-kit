@@ -21,7 +21,14 @@ interface LocalSkillFile {
   readonly skill: string;
   readonly body: string;
   readonly description?: string;
+  readonly whenToUse?: string;
   readonly companions?: readonly LocalCompanionFile[];
+}
+
+interface LocalDocFile {
+  readonly plugin: string;
+  readonly file: string;
+  readonly body: string;
 }
 
 interface LocalCommandFile {
@@ -41,6 +48,8 @@ interface LocalFixture {
   readonly commands?: readonly LocalCommandFile[];
   readonly agents?: readonly LocalAgentFile[];
   readonly dependencies?: Readonly<Record<string, readonly string[]>>;
+  readonly docs?: readonly LocalDocFile[];
+  readonly softRefFiles?: readonly string[];
 }
 
 async function withLocalSrcFixture<T>(
@@ -75,6 +84,7 @@ async function withLocalSrcFixture<T>(
       `name: ${file.skill}`,
       `description: ${JSON.stringify(file.description ?? "x")}`,
     ];
+    if (file.whenToUse !== undefined) lines.push(`when_to_use: ${JSON.stringify(file.whenToUse)}`);
     if (companions.length > 0) {
       lines.push("companions:");
       for (const c of companions) {
@@ -103,9 +113,16 @@ async function withLocalSrcFixture<T>(
       `---\nname: ${file.agent}\ndescription: x\n---\n\n${file.body ?? ""}`,
     );
   }
+  for (const doc of fixture.docs ?? []) {
+    writeFileSync(join(repoRoot, "plugins", doc.plugin, doc.file), doc.body);
+  }
+  const references =
+    fixture.softRefFiles === undefined
+      ? ""
+      : `references: { softRefFiles: ${JSON.stringify(fixture.softRefFiles)} }\n`;
   writeFileSync(
     join(repoRoot, "harness.yaml"),
-    "marketplace: check-local-test\nowner:\n  name: harness-kit-tests\nvendors: { claude: { ref: harness/claude } }\n",
+    `marketplace: check-local-test\nowner:\n  name: harness-kit-tests\nvendors: { claude: { ref: harness/claude } }\n${references}`,
   );
   return fn(repoRoot).finally(() => rmSync(repoRoot, { recursive: true, force: true }));
 }
@@ -1172,4 +1189,125 @@ test("check reports a violation in an overlay file at its physical path", async 
       );
     },
   );
+});
+
+const SOFT_TARGET: LocalSkillFile = { plugin: "support", skill: "triage", body: "body\n" };
+
+test("check accepts a soft skill ref inside when_to_use", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        SOFT_TARGET,
+        {
+          plugin: "dev",
+          skill: "classify",
+          body: "body\n",
+          whenToUse: "Not for tickets: that is {{skill?:support:triage}}.",
+        },
+      ],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual([...result.violations], []);
+    },
+  );
+});
+
+test("check rejects a soft skill ref in a skill body", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        SOFT_TARGET,
+        { plugin: "dev", skill: "classify", body: "hand off to {{skill?:support:triage}}\n" },
+      ],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      equal(result.violations.length, 1);
+      equal(result.violations[0]!.kind, "soft-misplaced");
+      match(result.violations[0]!.token, /skill\?:support:triage/);
+    },
+  );
+});
+
+test("check rejects a soft skill ref in the description", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        SOFT_TARGET,
+        {
+          plugin: "dev",
+          skill: "classify",
+          body: "body\n",
+          description: "Not {{skill?:support:triage}}.",
+        },
+      ],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual(
+        result.violations.map((violation) => violation.kind),
+        ["soft-misplaced"],
+      );
+    },
+  );
+});
+
+test("check accepts a soft skill ref in a file listed under references.softRefFiles", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [SOFT_TARGET, { plugin: "dev", skill: "classify", body: "body\n" }],
+      docs: [
+        { plugin: "dev", file: "auto-invoke.md", body: "tickets: {{skill?:support:triage}}\n" },
+      ],
+      softRefFiles: ["auto-invoke.md"],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual([...result.violations], []);
+    },
+  );
+});
+
+test("check rejects a soft skill ref in a plugin doc that is not a listed router", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [SOFT_TARGET, { plugin: "dev", skill: "classify", body: "body\n" }],
+      docs: [
+        { plugin: "dev", file: "auto-invoke.md", body: "tickets: {{skill?:support:triage}}\n" },
+      ],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual(
+        result.violations.map((violation) => violation.kind),
+        ["soft-misplaced"],
+      );
+    },
+  );
+});
+
+test("check fails a soft skill ref that only an installed plugin could satisfy", async () => {
+  await withInstalledFixture([{ plugin: "superpowers", skill: "tdd" }], async (sources) => {
+    await withLocalSrcFixture(
+      {
+        skills: [
+          {
+            plugin: "dev",
+            skill: "classify",
+            body: "body\n",
+            whenToUse: "Not {{skill?:superpowers:tdd}}.",
+          },
+        ],
+      },
+      async (repoRoot) => {
+        const result = await check({ repoRoot, sources });
+        deepEqual(
+          result.violations.map((violation) => violation.kind),
+          ["unresolved"],
+        );
+        match(result.violations[0]!.message, /must name a local skill/);
+      },
+    );
+  });
 });

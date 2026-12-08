@@ -59,11 +59,6 @@
       "count": 1
     }
   },
-  "src/compile/validators.test.ts": {
-    "tenets/destructure-dot-access": {
-      "count": 11
-    }
-  },
   "src/configs/emit.test.ts": {
     "tenets/destructure-dot-access": {
       "count": 3
@@ -202,11 +197,6 @@
   "src/placeholders/source-position.test.ts": {
     "tenets/destructure-dot-access": {
       "count": 6
-    }
-  },
-  "src/placeholders/tokens.test.ts": {
-    "tenets/destructure-dot-access": {
-      "count": 30
     }
   },
   "src/plugin/schema.test.ts": {
