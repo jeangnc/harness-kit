@@ -525,7 +525,7 @@ test("compilePlugins folds when_to_use into the codex description and drops the 
       [
         "---",
         "name: ship",
-        `description: Ships a change. Use for "ship this": any size.`,
+        `description: 'Ships a change. Use for "ship this": any size.'`,
         "---",
         "",
         "# Ship",
