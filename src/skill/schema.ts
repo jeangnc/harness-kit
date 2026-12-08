@@ -22,6 +22,7 @@ export const CompanionSchema = z.object({
 export type Companion = z.infer<typeof CompanionSchema>;
 
 const TRIGGER_TEXT_LIMIT = 1024;
+const TRIGGER_LIMIT_MESSAGE = `description and when_to_use together cannot exceed ${TRIGGER_TEXT_LIMIT} characters`;
 
 export const SkillSchema = z
   .object({
@@ -39,8 +40,8 @@ export const SkillSchema = z
       ),
   })
   .strict()
-  .refine((skill) => triggerText(skill).length <= TRIGGER_TEXT_LIMIT, {
-    message: `description and when_to_use together cannot exceed ${TRIGGER_TEXT_LIMIT} characters`,
+  .refine((skill) => triggerLimitError(skill) === null, {
+    message: TRIGGER_LIMIT_MESSAGE,
     path: ["when_to_use"],
   });
 
@@ -49,6 +50,11 @@ export type Skill = z.infer<typeof SkillSchema>;
 interface Triggers {
   readonly description: string;
   readonly when_to_use?: string | undefined;
+}
+
+export function triggerLimitError(skill: Triggers): string | null {
+  const { length } = triggerText(skill);
+  return length <= TRIGGER_TEXT_LIMIT ? null : `${TRIGGER_LIMIT_MESSAGE} (${length} once rendered)`;
 }
 
 export function triggerText(skill: Triggers): string {

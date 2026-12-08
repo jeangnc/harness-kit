@@ -10,8 +10,8 @@ export type SkillFrontmatter = (skill: Skill) => string;
 export const extendedFrontmatter: SkillFrontmatter = (skill) =>
   frontmatterBlock([
     `name: ${skill.name}`,
-    `description: ${skill.description}`,
     ...yamlLines({
+      description: skill.description,
       when_to_use: skill.when_to_use,
       "user-invocable": skill["user-invocable"],
       "argument-hint": skill["argument-hint"],
@@ -22,7 +22,7 @@ export const extendedFrontmatter: SkillFrontmatter = (skill) =>
 export const portableFrontmatter: SkillFrontmatter = (skill) =>
   frontmatterBlock([
     `name: ${skill.name}`,
-    `description: ${triggerText(skill)}`,
+    ...yamlLines({ description: triggerText(skill) }),
     ...companionLines(skill),
   ]);
 

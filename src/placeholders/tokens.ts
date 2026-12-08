@@ -21,7 +21,8 @@ export type SubstituteResult =
   | { ok: true; rendered: string; warnings: readonly string[] }
   | { ok: false; errors: string[] };
 
-const TOKEN_PATTERN = /\{\{([a-z][a-z0-9-]*)(\?)?(?::([^{}\n]+?))?\}\}/g;
+const TOKEN_PATTERN =
+  /\{\{([a-z][a-z0-9-]*)((?<=\{\{(?:skill|command|agent))\?)?(?::([^{}\n]+?))?\}\}/g;
 
 export function softPrefix(prefix: string): string {
   return `${prefix}?`;

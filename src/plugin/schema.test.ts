@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
+import { equal } from "node:assert/strict";
 
 import {
   AGENT_PLUGINS_SCHEMA,
@@ -89,7 +90,7 @@ test("withoutExtensions drops $schema and extensions but keeps metadata", () => 
 });
 
 test("HarnessExtensionSchema rejects an unknown key", () => {
-  assert.equal(HarnessExtensionSchema.safeParse({ bogus: 1 }).success, false);
+  assert.equal(harnessExtensionParses({ bogus: 1 }), false);
 });
 
 test("HookRequirementSchema accepts an event with exactly one of skill/command/agent", () => {
@@ -114,3 +115,11 @@ test("HookRequirementSchema rejects an event with more than one slug", () => {
   });
   assert.equal(result.success, false);
 });
+
+test("HarnessExtensionSchema rejects a dependency listed twice", () => {
+  equal(harnessExtensionParses({ dependencies: ["base", "base"] }), false);
+});
+
+function harnessExtensionParses(input: unknown): boolean {
+  return HarnessExtensionSchema.safeParse(input).success;
+}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { deepEqual } from "node:assert/strict";
+import { deepEqual, match, rejects } from "node:assert/strict";
 import {
   mkdtempSync,
   rmSync,
@@ -1481,4 +1481,24 @@ test("compile emits extensions.harness dependencies ahead of claude-only ones in
       deepEqual(manifest["dependencies"], ["other", external]);
     },
   );
+});
+
+test("compile quotes a description that plain YAML would misread", async () => {
+  const skillMd = `---\nname: bar\ndescription: "Use when: tagging #1 priorities"\n---\n\n# Bar\n`;
+  await withSkillFixture({ skillMd }, async (repoRoot, distRoot) => {
+    await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
+    const content = readFileSync(join(distRoot, "claude/plugins/foo/skills/bar/SKILL.md"), "utf8");
+    match(content, /\ndescription: 'Use when: tagging #1 priorities'\n/);
+  });
+});
+
+test("compile fails when rendered soft refs push the trigger text past its limit", async () => {
+  const whenToUse = Array.from({ length: 40 }, () => "{{skill?:foo:bar}}").join(" ");
+  const skillMd = `---\nname: bar\ndescription: fixture skill\nwhen_to_use: "${whenToUse}"\n---\n\n# Bar\n`;
+  await withSkillFixture({ skillMd }, async (repoRoot, distRoot) => {
+    await rejects(
+      compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors }),
+      /cannot exceed 1024 characters \(\d+ once rendered\)/,
+    );
+  });
 });

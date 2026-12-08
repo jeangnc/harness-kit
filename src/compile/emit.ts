@@ -8,6 +8,7 @@ import {
   isReservedCompanionFilename,
   readSkillFile,
   SKILL_FILE,
+  triggerLimitError,
   type Skill,
 } from "../skill/index.js";
 import type { ValidatorRegistry } from "../placeholders/index.js";
@@ -135,6 +136,8 @@ async function emitSkill(
   );
   const result = substituteOrThrow(expanded.body, registry, file);
   const triggers = substituteTriggers(skill, registry, file);
+  const overLimit = triggerLimitError(triggers.skill);
+  if (overLimit !== null) throwInvariantViolations(file.physical, [overLimit]);
   reportWarnings(ctx, file, [...result.warnings, ...triggers.warnings]);
   await writeOutput(outPath, ctx.skillFrontmatter(triggers.skill) + result.rendered);
 

@@ -1434,3 +1434,59 @@ test("check lets a soft ref cross plugins without a declared dependency", async 
     },
   );
 });
+
+test("check rejects a soft skill ref in a description whose YAML form differs from its value", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        SOFT_TARGET,
+        {
+          plugin: "dev",
+          skill: "classify",
+          body: "body\n",
+          description: 'Say "no"; that is {{skill?:support:triage}}.',
+        },
+      ],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual(
+        result.violations.map((violation) => violation.kind),
+        ["soft-misplaced"],
+      );
+    },
+  );
+});
+
+test("check validates markdown beside a skill that the skill does not declare as a companion", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [{ plugin: "dev", skill: "classify", body: "body\n" }],
+      docs: [{ plugin: "dev", file: "skills/classify/notes.md", body: "see {{skill:dev:gone}}\n" }],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual(
+        result.violations.map((violation) => violation.kind),
+        ["unresolved"],
+      );
+      match(result.violations[0]!.file, /notes\.md$/);
+    },
+  );
+});
+
+test("check points an undeclared external call at references.externalPlugins only", async () => {
+  await withInstalledFixture([{ plugin: "slack", skill: "post" }], async (sources) => {
+    await withLocalSrcFixture(
+      {
+        skills: [{ plugin: "dev", skill: "ship", body: "run {{skill:slack:post}}\n" }],
+        references: { dependencies: "enforced" },
+      },
+      async (repoRoot) => {
+        const result = await check({ repoRoot, sources });
+        match(result.violations[0]!.message, /references\.externalPlugins/);
+        doesNotMatch(result.violations[0]!.message, /plugin\.json/);
+      },
+    );
+  });
+});

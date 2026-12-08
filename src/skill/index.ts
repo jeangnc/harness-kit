@@ -2,6 +2,7 @@ export {
   CompanionSchema,
   SkillSchema,
   isReservedCompanionFilename,
+  triggerLimitError,
   triggerText,
 } from "./schema.js";
 export type { Companion, Skill } from "./schema.js";

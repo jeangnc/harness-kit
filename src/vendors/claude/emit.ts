@@ -1,5 +1,7 @@
 import { join } from "node:path";
 
+import { z } from "zod";
+
 import { extensionBlock, withoutExtensions } from "../../plugin/index.js";
 import { pluginIdentity, pluginSourcePath, writeJson } from "../shared.js";
 import { catalogIdentity, type Catalog, type ResolvedPlugin } from "../../layout/index.js";
@@ -20,14 +22,27 @@ export async function emitPluginManifest(ctx: VendorEmitContext): Promise<void> 
   });
 }
 
-function manifestDependencies(plugin: ResolvedPlugin): readonly unknown[] {
-  const local = new Set<unknown>(plugin.dependencies);
-  return [...plugin.dependencies, ...vendorDependencies(plugin).filter((d) => !local.has(d))];
+type VendorDependency = z.infer<typeof VendorDependencySchema>;
+
+const VendorDependencySchema = z.union([z.string(), z.object({ name: z.string() }).passthrough()]);
+
+function manifestDependencies(plugin: ResolvedPlugin): readonly VendorDependency[] {
+  const local = new Set(plugin.dependencies);
+  return [
+    ...plugin.dependencies,
+    ...vendorDependencies(plugin).filter((dependency) => !local.has(dependencyName(dependency))),
+  ];
 }
 
-function vendorDependencies(plugin: ResolvedPlugin): readonly unknown[] {
-  const declared: unknown = extensionBlock(plugin.manifest, EXTENSION_KEY)["dependencies"];
-  return Array.isArray(declared) ? (declared as readonly unknown[]) : [];
+function vendorDependencies(plugin: ResolvedPlugin): readonly VendorDependency[] {
+  const declared = z
+    .array(VendorDependencySchema)
+    .safeParse(extensionBlock(plugin.manifest, EXTENSION_KEY)["dependencies"]);
+  return declared.success ? declared.data : [];
+}
+
+function dependencyName(dependency: VendorDependency): string {
+  return typeof dependency === "string" ? dependency : dependency.name;
 }
 
 export async function emitCatalog(vendorDir: string, catalog: Catalog): Promise<void> {

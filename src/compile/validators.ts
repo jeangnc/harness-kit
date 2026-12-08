@@ -73,6 +73,17 @@ function resolutionFor(
   }
 }
 
+function localKindIds(prefix: ReferencePrefix, localIds: LocalIds): ReadonlySet<string> {
+  switch (prefix) {
+    case "skill":
+      return localIds.skills;
+    case "command":
+      return localIds.commands;
+    case "agent":
+      return localIds.agents;
+  }
+}
+
 function union(local: ReadonlySet<string>, installed: Iterable<string>): ReadonlySet<string> {
   const merged = new Set(local);
   for (const id of installed) merged.add(id);
@@ -132,15 +143,4 @@ function softReferenceValidator(prefix: ReferencePrefix, local: ReadonlySet<stri
 function softRendering(prefix: ReferencePrefix, id: string): string {
   const separator = id.indexOf(":");
   return `the ${id.slice(separator + 1)} ${prefix} in ${id.slice(0, separator)}, if installed`;
-}
-
-function localKindIds(prefix: ReferencePrefix, localIds: LocalIds): ReadonlySet<string> {
-  switch (prefix) {
-    case "skill":
-      return localIds.skills;
-    case "command":
-      return localIds.commands;
-    case "agent":
-      return localIds.agents;
-  }
 }

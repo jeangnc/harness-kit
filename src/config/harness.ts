@@ -56,7 +56,17 @@ function refsCollide(a: string, b: string): boolean {
 
 const ReferencesSchema = z
   .object({
-    softRefFiles: z.array(z.string().min(1)).optional(),
+    softRefFiles: z
+      .array(
+        z
+          .string()
+          .min(1)
+          .refine((path) => !path.startsWith("skills/"), {
+            message:
+              "softRefFiles cannot name a file under skills/ — a skill names another plugin's skill only in when_to_use",
+          }),
+      )
+      .optional(),
     dependencies: z.enum(["enforced", "unchecked"]).optional(),
     externalPlugins: z.array(kebabName).optional(),
   })

@@ -214,3 +214,16 @@ test("resolveRoots resolves declared paths against the repo root", () => {
     shared: "/repo/src/shared",
   });
 });
+
+test("loadHarnessConfig rejects a soft-ref file under skills/", async () => {
+  await withSandbox(async (dir) => {
+    writeFileSync(
+      join(dir, "harness.yaml"),
+      "marketplace: my-market\nowner: { name: t }\nvendors: { claude: { ref: harness/claude } }\nreferences: { softRefFiles: [skills/ship/SKILL.md] }\n",
+    );
+    await rejects(
+      async () => loadHarnessConfig(dir),
+      /softRefFiles cannot name a file under skills/,
+    );
+  });
+});

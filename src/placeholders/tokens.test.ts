@@ -132,8 +132,12 @@ test("parsePlaceholders marks a `?`-suffixed prefix as a soft reference", () => 
 });
 
 test("substitute rejects a soft placeholder whose prefix registers no soft validator", () => {
-  const registry: ValidatorRegistry = { ref: (value) => ({ ok: true, rendered: value ?? "" }) };
-  const result = substitute("see {{ref?:./x.md}}", registry);
+  const registry: ValidatorRegistry = { skill: (value) => ({ ok: true, rendered: value ?? "" }) };
+  const result = substitute("see {{skill?:dev:ship}}", registry);
   equal(result.ok, false);
-  if (!result.ok) match(result.errors.join(" | "), /unknown placeholder prefix "ref\?"/);
+  if (!result.ok) match(result.errors.join(" | "), /unknown placeholder prefix "skill\?"/);
+});
+
+test("parsePlaceholders leaves a `?` after a non-reference prefix as literal text", () => {
+  deepEqual(parsePlaceholders("{{name?}} {{ref?:a.md}} {{include?:b.md}}"), []);
 });

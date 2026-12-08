@@ -433,7 +433,7 @@ async function collectPluginBodies(
   );
   const others = await Promise.all(
     markdown
-      .filter(([rel]) => !rel.startsWith("skills/"))
+      .filter(([rel]) => !SKILL_ENTRY.test(rel))
       .map(
         async ([rel, physical]): Promise<CollectedBody> => ({
           filePath: physical,
@@ -441,13 +441,19 @@ async function collectPluginBodies(
           body: await readFile(physical, "utf8"),
           bodyOffset: 0,
           refBoundary: plugin.pluginDir,
-          origin: { role: rel.startsWith("commands/") ? "command" : "doc" },
+          origin: originOf(rel),
           softRefs: policy.softRefFiles.has(rel) ? "allowed" : "rejected",
           owner: plugin.name,
         }),
       ),
   );
   return [...skills.flat(), ...others];
+}
+
+function originOf(rel: string): BodyOrigin {
+  const [root, leaf] = rel.split("/");
+  if (root === "skills" && leaf !== undefined) return { role: "skill", ownLeaf: leaf };
+  return { role: root === "commands" ? "command" : "doc" };
 }
 
 async function* walkMarkdown(dir: string): AsyncGenerator<string> {
@@ -499,48 +505,42 @@ async function loadSkillBodies(
   if (missing.length > 0) {
     throw new Error(`failed to load skill at ${dir}:\n  - ${missing.join("\n  - ")}`);
   }
-  const companions = await Promise.all(
-    declared.map(async (companion): Promise<CollectedBody> => {
-      const file = companionFile(companion.file);
-      return {
-        filePath: file.physical,
-        logicalPath: file.logical,
-        body: await readFile(file.physical, "utf8"),
-        bodyOffset: 0,
-        refBoundary,
-        origin,
-        owner,
-      };
-    }),
-  );
   const skillText = await readFile(skillFile.physical, "utf8");
   const frontmatter = frontmatterBodies(
     skillText,
     skillFile,
-    [skill.description, ...declared.map((c) => c.summary)],
+    [
+      { key: "description", value: skill.description },
+      ...declared.map((c) => ({ key: "summary", value: c.summary })),
+    ],
     { origin, refBoundary, owner },
   );
   const whenToUse = frontmatterBodies(
     skillText,
     skillFile,
-    skill.when_to_use === undefined ? [] : [skill.when_to_use],
+    skill.when_to_use === undefined ? [] : [{ key: "when_to_use", value: skill.when_to_use }],
     { origin, refBoundary, owner },
   ).map((trigger): CollectedBody => ({ ...trigger, softRefs: "allowed" }));
-  return [primary, ...companions, ...frontmatter, ...whenToUse];
+  return [primary, ...frontmatter, ...whenToUse];
+}
+
+interface FrontmatterField {
+  readonly key: string;
+  readonly value: string;
 }
 
 function frontmatterBodies(
   skillText: string,
   skillFile: SourceFile,
-  values: readonly string[],
+  fields: readonly FrontmatterField[],
   provenance: Pick<CollectedBody, "origin" | "refBoundary" | "owner">,
 ): readonly CollectedBody[] {
   const bodies: CollectedBody[] = [];
   let cursor = 0;
-  for (const value of values) {
-    const at = skillText.indexOf(value, cursor);
-    if (at === -1) continue;
-    cursor = at + value.length;
+  for (const { key, value } of fields) {
+    const verbatim = skillText.indexOf(value, cursor);
+    const at = verbatim === -1 ? Math.max(skillText.indexOf(`${key}:`, cursor), 0) : verbatim;
+    if (verbatim !== -1) cursor = verbatim + value.length;
     bodies.push({
       filePath: skillFile.physical,
       logicalPath: skillFile.logical,
@@ -583,7 +583,7 @@ function validateBody(source: BodySource, rules: ReferenceRules): ValidatedBody 
       violations.push({
         ...at,
         kind: "undeclared-dependency",
-        message: `\`${source.owner}\` calls \`${token.value}\` but does not depend on \`${plugin}\` — add it to extensions.harness.dependencies in ${source.owner}/plugin.json, list it under references.externalPlugins in harness.yaml, or name it with a soft reference from a router`,
+        message: `\`${source.owner}\` calls \`${token.value}\` but does not depend on \`${plugin}\` — ${dependencyRemedy(source.owner, plugin, kind)}`,
       });
     }
 
@@ -605,6 +605,13 @@ function validateBody(source: BodySource, rules: ReferenceRules): ValidatedBody 
     }
   }
   return { violations, warnings };
+}
+
+function dependencyRemedy(owner: string, plugin: string, kind: KindConfig): string {
+  if (!kind.localPlugins.has(plugin)) {
+    return `list \`${plugin}\` under references.externalPlugins in harness.yaml`;
+  }
+  return `add it to extensions.harness.dependencies in ${owner}/plugin.json, or name it with a soft reference from a router`;
 }
 
 interface SoftReference {
