@@ -161,7 +161,7 @@ export async function check(options: CheckOptions): Promise<CheckResult> {
       const bodies = await collectBodySources({
         catalog,
         workspace,
-        docRoots: options.docRoots ?? [],
+        docRoots: [layout.configsDir, ...(options.docRoots ?? [])],
         policy,
       });
       return {

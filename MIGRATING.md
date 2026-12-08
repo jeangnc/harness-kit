@@ -1,3 +1,15 @@
+# Migrating from 2.0 to 3.0
+
+3.0 adds `when_to_use`, `user-invocable` and `argument-hint` to skill frontmatter, soft references, and declared plugin dependencies. Nothing in `harness.yaml` has to change. `harness check` reads more than it did, so a repo that passed on 2.0 can fail on 3.0:
+
+1. **Every markdown file under a skill is scanned**, not only declared companions. Fix or wrap the references it now reports.
+2. **Every markdown file under `configs/` is scanned**, as if passed through `--docs`.
+3. **Frontmatter values are validated.** `description` and `when_to_use` are checked for references, and may not exceed 1,024 characters together.
+4. **Dependencies are validated on load.** Every command rejects a duplicate, unknown or self-referencing entry under `extensions.harness.dependencies`, and a cycle.
+5. Built frontmatter goes through a YAML dumper. A value holding `: ` or ` #` is quoted in the output; the text a runtime reads is unchanged.
+
+To turn the dependency rule on, set `references.dependencies: enforced`. See [docs/catalog.md](./docs/catalog.md).
+
 # Migrating from 1.0 to 2.0
 
 2.0 moves per-vendor settings into a `vendors` map and makes each vendor declare the branch it publishes to. 1.0 published to `claude` and `codex`, which collides with the `claude/<slug>` and `codex/<slug>` branches that Claude Code and Codex create.

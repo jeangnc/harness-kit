@@ -6,7 +6,7 @@ How to author skills — their format, vendor overlays, composing with includes,
 
 Skills are auto-discovered by walking `plugins/<plugin>/skills/<name>/SKILL.md`. Each plugin folder needs a `plugin.json` ([catalog.md](./catalog.md#plugin-manifest-pluginspluginpluginjson)). The `name` field in frontmatter must match the skill's folder name.
 
-Frontmatter keys are `name`, `description`, `companions`, and three optional ones Claude reads: `when_to_use` (single line; trigger phrases and boundaries), `user-invocable` (boolean), and `argument-hint` (single line). `description` and `when_to_use` may not exceed 1,024 characters together. Claude's build emits all three. Codex's build appends `when_to_use` to `description` and drops the other two. Any other key fails the build.
+Frontmatter keys are `name`, `description`, `companions`, and three optional ones Claude reads: `when_to_use` (single line; trigger phrases and boundaries), `user-invocable` (boolean), and `argument-hint` (single line). `description` and `when_to_use` may not exceed 1,024 characters together. Claude's build emits all three. Codex's build appends `when_to_use` to `description` and drops the other two. Values are emitted through a YAML dumper, so one holding `: ` or ` #` comes out quoted. Any other key fails the build.
 
 ```md
 <!-- SKILL.md -->

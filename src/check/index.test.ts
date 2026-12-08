@@ -1119,6 +1119,20 @@ test("check flags a bareword skill name in a doc root outside the plugins dir", 
   );
 });
 
+test("check flags an unresolved reference in a config with no doc roots given", async () => {
+  await withLocalSrcFixture(
+    { skills: [{ plugin: "foo", skill: "bar", body: "body\n" }] },
+    async (repoRoot) => {
+      const configsDir = join(repoRoot, "configs");
+      mkdirSync(configsDir, { recursive: true });
+      writeFileSync(join(configsDir, "AGENTS.md"), "see {{skill:foo:ghost}}\n");
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      equal(result.violations.length, 1);
+      equal(result.violations[0]!.kind, "unresolved");
+    },
+  );
+});
+
 test("check flags an unresolved reference in a single-file doc root", async () => {
   await withLocalSrcFixture(
     { skills: [{ plugin: "foo", skill: "bar", body: "body\n" }] },
