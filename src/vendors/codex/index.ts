@@ -4,8 +4,14 @@ import { join, parse, resolve } from "node:path";
 import { vendorBuild } from "../../layout/index.js";
 import { defaultPartition } from "../shared.js";
 import { CATALOG_REL, PLUGIN_MANIFEST_REL, emitCatalog, emitPluginManifest } from "./emit.js";
-import type { Vendor, VendorInstallContext } from "../../vendor/schema.js";
+import type {
+  DiscoveredVendorPlugin,
+  InstallSource,
+  Vendor,
+  VendorInstallContext,
+} from "../../vendor/schema.js";
 import {
+  addPlugin,
   installPlugin,
   listMarketplacePlugins,
   listMarketplaceNames,
@@ -88,19 +94,39 @@ async function refreshPlugins(ctx: VendorInstallContext, native: Invocation): Pr
   for (const plugin of ctx.plugins) {
     const entry = entries.find((candidate) => candidate.name === plugin.name);
     if (!entry?.enabled) {
-      if (entry?.installed) {
-        ctx.log(
-          `[codex] skipped disabled ${plugin.name}@${entry.version}; enable it in Codex to receive ${plugin.version}`,
-        );
-      }
+      if (entry?.installed) ctx.log(skippedDisabled(source, plugin, entry.version));
       continue;
     }
-    await installPlugin({
-      ...native,
-      plugin: { key: `${plugin.name}@${ctx.marketplace}`, version: plugin.version },
-    });
-    ctx.log(`[codex] installed ${plugin.name} through Codex`);
+    ctx.log(await installFromSource(ctx, native, plugin));
   }
+}
+
+function skippedDisabled(
+  source: InstallSource,
+  plugin: DiscoveredVendorPlugin,
+  installedVersion: string,
+): string {
+  const skipped = `[codex] skipped disabled ${plugin.name}@${installedVersion}`;
+  return source.kind === "local"
+    ? `${skipped}; enable it in Codex to receive ${plugin.version}`
+    : `${skipped}; enable it in Codex to update it from ${source.ref}`;
+}
+
+async function installFromSource(
+  ctx: VendorInstallContext,
+  native: Invocation,
+  plugin: DiscoveredVendorPlugin,
+): Promise<string> {
+  const key = `${plugin.name}@${ctx.marketplace}`;
+  if (ctx.source.kind === "local") {
+    await installPlugin({ ...native, plugin: { key, version: plugin.version } });
+    return `[codex] installed ${plugin.name} through Codex`;
+  }
+  const published = await addPlugin({ ...native, key });
+  const installed = `[codex] installed ${plugin.name}@${published} from ${ctx.source.ref}`;
+  return published === plugin.version
+    ? installed
+    : `${installed}; local build is ${plugin.version}`;
 }
 
 export const vendor: Vendor = makeVendor(process.env["CODEX_HOME"] ?? join(homedir(), ".codex"));

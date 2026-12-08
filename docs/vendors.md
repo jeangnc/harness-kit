@@ -95,7 +95,7 @@ interface VendorCatalogEmitContext {
 - **Home**: `$CODEX_HOME` when set.
 - **Manifest path**: `.codex-plugin/plugin.json`
 - **Catalog path**: `.agents/plugins/marketplace.json`
-- **Install / Refresh**: local mode runs `codex plugin marketplace add .harness/codex`. Remote mode runs `codex plugin marketplace add <owner>/<repo> --ref <ref>`, then `codex plugin marketplace upgrade <marketplace>`. Each shipped plugin that Codex reports as enabled is then installed with `codex plugin add <name>@<marketplace>`. Disabled plugins are skipped and logged. Codex owns cache writes and enabled state, so `refresh` and `install` are identical.
+- **Install / Refresh**: local mode runs `codex plugin marketplace add .harness/codex`. Remote mode runs `codex plugin marketplace add <owner>/<repo> --ref <ref>`, then `codex plugin marketplace upgrade <marketplace>`. Each shipped plugin that Codex reports as enabled is then installed with `codex plugin add <name>@<marketplace>`. Disabled plugins are skipped and logged. Local mode requires Codex to install the built version. Remote mode accepts the version published on the ref and logs it when the local build differs, so an update before CI publishes is not an error. Codex owns cache writes and enabled state, so `refresh` and `install` are identical.
 - **Uninstall**: `codex plugin remove <name>@<marketplace>` for each installed plugin, then `codex plugin marketplace remove <marketplace>`.
 
 ## Writing a custom vendor

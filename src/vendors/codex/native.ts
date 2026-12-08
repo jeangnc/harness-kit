@@ -220,17 +220,22 @@ export async function upgradeMarketplace(
 export async function installPlugin(
   options: Invocation & { readonly plugin: SelectedPlugin },
 ): Promise<void> {
-  const result = await readJson({
-    ...options,
-    args: ["plugin", "add", options.plugin.key, "--json"],
-    operation: "plugin add",
-    schema: z.object({ version: z.string() }),
-  });
-  if (result.version !== options.plugin.version) {
+  const version = await addPlugin({ ...options, key: options.plugin.key });
+  if (version !== options.plugin.version) {
     throw new Error(
       `Codex installed an unexpected version; expected ${options.plugin.key} at version ${options.plugin.version}`,
     );
   }
+}
+
+export async function addPlugin(options: Invocation & { readonly key: string }): Promise<string> {
+  const result = await readJson({
+    ...options,
+    args: ["plugin", "add", options.key, "--json"],
+    operation: "plugin add",
+    schema: z.object({ version: z.string() }),
+  });
+  return result.version;
 }
 
 export async function removePlugin(options: Invocation & { readonly key: string }): Promise<void> {

@@ -257,6 +257,76 @@ test("native installation rejects an unexpected installed version", async () => 
   );
 });
 
+const remoteSource = {
+  kind: "remote",
+  repository: { owner: "foo", name: "bar", slug: "foo/bar" },
+  ref: "harness/codex",
+} as const;
+
+async function remoteRefreshPublishing(version: string): Promise<readonly string[]> {
+  const { ctx, vendor } = fixture([
+    { name: "foo", enabled: true, installed: true, version: "1.0.0" },
+  ]);
+  const run = ctx.run;
+  const logs: string[] = [];
+  await vendor.refresh({
+    ...ctx,
+    source: remoteSource,
+    run: async (cmd, args) => (args[1] === "add" ? JSON.stringify({ version }) : run(cmd, args)),
+    log: (line) => logs.push(line),
+  });
+  return logs;
+}
+
+test("remote refresh accepts a published version behind the local build", async () => {
+  deepEqual(await remoteRefreshPublishing("1.0.0"), [
+    "[codex] installed foo@1.0.0 from harness/codex; local build is 2.0.0",
+  ]);
+});
+
+test("remote refresh accepts a published version ahead of the local build", async () => {
+  deepEqual(await remoteRefreshPublishing("3.0.0"), [
+    "[codex] installed foo@3.0.0 from harness/codex; local build is 2.0.0",
+  ]);
+});
+
+test("remote refresh reports the published version when it matches the local build", async () => {
+  deepEqual(await remoteRefreshPublishing("2.0.0"), [
+    "[codex] installed foo@2.0.0 from harness/codex",
+  ]);
+});
+
+test("remote refresh keeps installing later plugins after a version difference", async () => {
+  const { ctx, vendor } = fixture([
+    { name: "foo", enabled: true, installed: true, version: "1.0.0" },
+    { name: "bar", enabled: true, installed: true, version: "1.0.0" },
+  ]);
+  const run = ctx.run;
+  const added: string[] = [];
+  await vendor.refresh({
+    ...ctx,
+    source: remoteSource,
+    plugins: [...ctx.plugins, { name: "bar", version: "2.0.0", path: "/tmp/foo/dist/bar" }],
+    run: async (cmd, args) => {
+      if (args[1] !== "add") return run(cmd, args);
+      added.push(args[2]!);
+      return JSON.stringify({ version: "1.0.0" });
+    },
+  });
+  deepEqual(added, ["foo@foo-market", "bar@foo-market"]);
+});
+
+test("remote refresh skips a disabled plugin without promising the local version", async () => {
+  const { ctx, vendor } = fixture([
+    { name: "foo", enabled: false, installed: true, version: "1.0.0" },
+  ]);
+  const logs: string[] = [];
+  await vendor.refresh({ ...ctx, source: remoteSource, log: (line) => logs.push(line) });
+  deepEqual(logs, [
+    "[codex] skipped disabled foo@1.0.0; enable it in Codex to update it from harness/codex",
+  ]);
+});
+
 test("native commands target the vendor's configured home", async () => {
   const { ctx, vendor } = fixture();
   const run = ctx.run;
