@@ -12,6 +12,7 @@ export function makeFakeVendor(name: string, overrides: Partial<Vendor> = {}): V
     catalogPath: `.${name}-plugin/marketplace.json`,
     runtimeLayout: { kind: "home", preservedFiles: [] },
     pluginSelection: "declared",
+    instructionsFile: "AGENTS.md",
     configPlacement: (destRel) => ({ strategy: "link", destAbs: join(home, destRel) }),
     skillFrontmatter: portableFrontmatter,
     emitPluginManifest: async () => undefined,

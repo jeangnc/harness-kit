@@ -40,6 +40,7 @@ export function makeVendor(homePath: string): Vendor {
     catalogPath: CATALOG_REL,
     runtimeLayout: { kind: "nested", directories: ["profiles", "hooks", "configs"] },
     pluginSelection: "native",
+    instructionsFile: "AGENTS.md",
     configPlacement: () => null,
     skillFrontmatter: portableFrontmatter,
     emitPluginManifest: emitPluginManifest,

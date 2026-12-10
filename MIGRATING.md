@@ -57,7 +57,7 @@ To turn the dependency rule on, set `references.dependencies: enforced`. See [do
 | Vendor-specific copies of a file                                            | Vendor overlay: same relative path under `plugins/<p>/<vendor>/` (or `<root>/<vendor>/`, `configs/<vendor>/`) |
 | Committed `dist/`                                                           | Delete it. The build goes to gitignored `.harness/<vendor>/`.                                                 |
 | Root `.claude-plugin/marketplace.json` / `.agents/plugins/marketplace.json` | Delete them. Each vendor branch carries its own catalog.                                                      |
-| `CLAUDE.md` symlink created next to a linked `AGENTS.md`                    | No longer created. `harness install` removes the old link; add a real `configs/claude/CLAUDE.md` if needed.   |
+| `CLAUDE.md` symlink created next to a linked `AGENTS.md`                    | Gone. The Claude build writes `configs/AGENTS.md` as `CLAUDE.md` and links it to `~/.claude/CLAUDE.md` (3.2.0); do not add a `configs/claude/CLAUDE.md`. |
 
 A 1.0 `plugin.json`:
 

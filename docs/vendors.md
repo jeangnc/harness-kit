@@ -16,6 +16,7 @@ interface Vendor {
   readonly catalogPath: string;
   readonly runtimeLayout: RuntimeLayout;
   readonly pluginSelection: "declared" | "native";
+  readonly instructionsFile: string;
   readonly configPlacement: (destRel: string) => ConfigPlacement | null;
   readonly emitPluginManifest: (ctx: VendorEmitContext) => Promise<void>;
   readonly emitCatalog: (ctx: VendorCatalogEmitContext) => Promise<void>;
@@ -69,6 +70,7 @@ interface VendorCatalogEmitContext {
 - **`catalogPath`** — path relative to `.harness/<name>/` where the vendor catalog is written (e.g. `.claude-plugin/marketplace.json`).
 - **`runtimeLayout`** — which runtime paths must not link into `.harness/`. `build` and `install` refuse such links; `migrate-runtime` detaches them.
 - **`pluginSelection`** — `declared` means `partitionPlugins` decides which plugins install; `native` means the vendor CLI decides at execution, so `--dry-run` lists candidates only.
+- **`instructionsFile`** — the name `configs/AGENTS.md` builds to in this vendor's tree. Claude uses `CLAUDE.md`, the only home instructions file Claude Code loads; Codex keeps `AGENTS.md`. A build fails when the source tree also ships that name.
 - **`configPlacement`** — where a built config file lands and how, or `null` to skip it. `link` symlinks it into place; `merge` merges a TOML file's keys into an existing file the vendor app also writes. Claude links everything except `settings.json`; Codex places nothing.
 - **`emitPluginManifest`** — write the vendor plugin manifest into `ctx.pluginOutDir` during build. `ctx.plugin.manifest` is the neutral `plugin.json`; the vendor decides how to translate it and its `extensions.<name>` block.
 - **`emitCatalog`** — write the vendor catalog into `ctx.vendorDir` from the discovered plugins and `harness.yaml`. Plugin sources point at `./plugins/<name>`.
@@ -112,6 +114,7 @@ const myVendor: Vendor = {
   catalogPath: ".myagent/marketplace.json",
   runtimeLayout: { kind: "home", preservedFiles: [] },
   pluginSelection: "declared",
+  instructionsFile: "AGENTS.md",
   configPlacement: () => null,
   async emitPluginManifest(ctx) {
     /* write ctx.plugin.manifest into ctx.pluginOutDir / pluginManifestPath */

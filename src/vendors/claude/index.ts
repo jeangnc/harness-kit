@@ -90,6 +90,7 @@ export function makeVendor(home: string): Vendor {
     catalogPath: CATALOG_REL,
     runtimeLayout: { kind: "home", preservedFiles: [SETTINGS_FILE] },
     pluginSelection: "declared",
+    instructionsFile: "CLAUDE.md",
     configPlacement(destRel) {
       if (destRel === SETTINGS_FILE) return null;
       return { strategy: "link", destAbs: join(home, destRel) };

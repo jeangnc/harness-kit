@@ -55,6 +55,7 @@ export interface Vendor {
   readonly catalogPath: string;
   readonly runtimeLayout: RuntimeLayout;
   readonly pluginSelection: PluginSelection;
+  readonly instructionsFile: string;
   readonly configPlacement: (destRel: string) => ConfigPlacement | null;
   readonly skillFrontmatter: SkillFrontmatter;
   readonly emitPluginManifest: (ctx: VendorEmitContext) => Promise<void>;

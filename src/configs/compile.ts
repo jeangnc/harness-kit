@@ -17,6 +17,8 @@ export interface CompileConfigsOptions {
   readonly onWarnings?: WarningSink;
 }
 
+const INSTRUCTIONS_SOURCE = "AGENTS.md";
+
 const EMPTY_INSTALLED_INDEX: InstalledIndex = {
   skills: new Map(),
   commands: new Map(),
@@ -46,10 +48,11 @@ export async function compileConfigs(options: CompileConfigsOptions): Promise<vo
       skillFrontmatter: vendor.skillFrontmatter,
       view: workspaceView(workspace, tree),
     };
+    assertInstructionsUnclaimed(tree.files, vendor);
     const configsOut = vendorBuild(layout.buildDir, vendor.name).configsDir;
     for (const [rel, physical] of tree.files) {
       if (rel.split("/").some((segment) => segment.startsWith("."))) continue;
-      const outPath = join(configsOut, rel);
+      const outPath = join(configsOut, rel === INSTRUCTIONS_SOURCE ? vendor.instructionsFile : rel);
       if (rel.endsWith(".md")) {
         await renderMarkdownFile({ logical: join(tree.root, rel), physical }, outPath, ctx);
       } else {
@@ -58,4 +61,13 @@ export async function compileConfigs(options: CompileConfigsOptions): Promise<vo
       }
     }
   }
+}
+
+function assertInstructionsUnclaimed(files: ReadonlyMap<string, string>, vendor: Vendor): void {
+  const target = vendor.instructionsFile;
+  if (target === INSTRUCTIONS_SOURCE) return;
+  if (!files.has(INSTRUCTIONS_SOURCE) || !files.has(target)) return;
+  throw new Error(
+    `configs/${INSTRUCTIONS_SOURCE} and configs/${target} both build ${vendor.name}'s ${target}; expected only configs/${INSTRUCTIONS_SOURCE}`,
+  );
 }

@@ -283,3 +283,34 @@ test("compileConfigs is a no-op when the repo has no configs dir", async () => {
     equal(existsSync(join(outRoot, "claude/configs")), false);
   });
 });
+
+test("compileConfigs writes configs/AGENTS.md under the vendor's own instructions file name", async () => {
+  await withSandbox(async ({ repoRoot, layout, outRoot }) => {
+    mkdirSync(join(repoRoot, "configs"), { recursive: true });
+    writeFileSync(join(repoRoot, "configs/AGENTS.md"), "# Top\n");
+    await compileConfigs({ layout, vendors: [fakeVendor("foo", { instructionsFile: "FOO.md" })] });
+    equal(readFileSync(join(outRoot, "foo/configs/FOO.md"), "utf8"), "# Top\n");
+    equal(existsSync(join(outRoot, "foo/configs/AGENTS.md")), false);
+  });
+});
+
+test("compileConfigs keeps a nested AGENTS.md at its own path", async () => {
+  await withSandbox(async ({ repoRoot, layout, outRoot }) => {
+    mkdirSync(join(repoRoot, "configs/bar"), { recursive: true });
+    writeFileSync(join(repoRoot, "configs/bar/AGENTS.md"), "# Bar\n");
+    await compileConfigs({ layout, vendors: [fakeVendor("foo", { instructionsFile: "FOO.md" })] });
+    equal(readFileSync(join(outRoot, "foo/configs/bar/AGENTS.md"), "utf8"), "# Bar\n");
+  });
+});
+
+test("compileConfigs rejects a vendor instructions file that configs/AGENTS.md would overwrite", async () => {
+  await withSandbox(async ({ repoRoot, layout }) => {
+    mkdirSync(join(repoRoot, "configs"), { recursive: true });
+    writeFileSync(join(repoRoot, "configs/AGENTS.md"), "# Top\n");
+    writeFileSync(join(repoRoot, "configs/FOO.md"), "# Foo\n");
+    await rejects(
+      compileConfigs({ layout, vendors: [fakeVendor("foo", { instructionsFile: "FOO.md" })] }),
+      /configs\/AGENTS\.md and configs\/FOO\.md both build foo's FOO\.md/,
+    );
+  });
+});
