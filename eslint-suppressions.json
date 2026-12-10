@@ -9,11 +9,6 @@
       "count": 9
     }
   },
-  "src/check/bypass.test.ts": {
-    "tenets/destructure-dot-access": {
-      "count": 46
-    }
-  },
   "src/check/index.ts": {
     "tenets/feature-envy": {
       "count": 1

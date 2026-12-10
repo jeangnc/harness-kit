@@ -151,6 +151,56 @@ export function detectBarewordBypasses(
   return out;
 }
 
+export type PlainNameTier = "name" | "ambiguous";
+
+export interface PlainNameBypass extends BarewordBypass {
+  readonly tier: PlainNameTier;
+}
+
+const PLAIN_LEAF = /(?<![\w`./:@-])([a-z][a-z0-9-]*)(?![\w`-])/g;
+const NAMING_NOUN = /^\s+(?:skill|agent|command)s?\b/;
+const INLINE_CODE = /`[^`\n]*`/g;
+const QUOTED_SPEECH = /"[^"\n]*"|“[^”\n]*”/g;
+
+export function detectPlainNameBypasses(
+  body: string,
+  index: LeafIndex,
+  context: BarewordContext,
+): readonly PlainNameBypass[] {
+  const skip = [
+    ...nonReferenceSpans(body),
+    ...patternSpans(body, INLINE_CODE),
+    ...patternSpans(body, QUOTED_SPEECH),
+  ];
+  const out: PlainNameBypass[] = [];
+  for (const match of body.matchAll(PLAIN_LEAF)) {
+    const leaf = match[1];
+    if (leaf === undefined) continue;
+    if (within(match.index, skip)) continue;
+    if (leaf === context.ownLeaf) continue;
+    const candidates = index.get(leaf);
+    if (candidates === undefined) continue;
+    out.push({
+      leaf,
+      candidates: sortCandidates(candidates),
+      offset: match.index,
+      tier: plainNameTier(leaf, body.slice(match.index + leaf.length)),
+    });
+  }
+  return out;
+}
+
+function patternSpans(body: string, pattern: RegExp): readonly Span[] {
+  return [...body.matchAll(pattern)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+}
+
+function plainNameTier(leaf: string, following: string): PlainNameTier {
+  return leaf.includes("-") || NAMING_NOUN.test(following) ? "name" : "ambiguous";
+}
+
 function sortCandidates(candidates: readonly LeafHandle[]): readonly LeafHandle[] {
   return [...candidates].sort(
     (a, b) => a.prefix.localeCompare(b.prefix) || a.handle.localeCompare(b.handle),

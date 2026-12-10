@@ -779,6 +779,69 @@ test("check warns about a bareword reference inside the skill description", asyn
   );
 });
 
+test("check fails on a hyphenated sibling skill named as a plain word in a description", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        { plugin: "foo", skill: "bar", description: "Not a diff review (baz-qux).", body: "x\n" },
+        { plugin: "foo", skill: "baz-qux", body: "y\n" },
+      ],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      const names = result.violations.filter((v) => v.kind === "plain-name");
+      equal(names.length, 1);
+      equal(names[0]!.token, "baz-qux");
+      match(names[0]!.message, /\{\{skill:foo:baz-qux\}\}/);
+      equal(names[0]!.line, 3);
+    },
+  );
+});
+
+test("check warns, without failing, on a single-word sibling skill named in a description", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        { plugin: "foo", skill: "bar", description: "A person goes to baz first.", body: "x\n" },
+        { plugin: "foo", skill: "baz", body: "y\n" },
+      ],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      const ambiguous = result.warnings.filter((w) => w.kind === "ambiguous-name");
+      equal(ambiguous.length, 1);
+      equal(ambiguous[0]!.token, "baz");
+      deepEqual(
+        result.violations.filter((v) => v.kind === "plain-name"),
+        [],
+      );
+    },
+  );
+});
+
+test("check leaves a sibling skill named as a plain word in the skill body alone", async () => {
+  await withLocalSrcFixture(
+    {
+      skills: [
+        { plugin: "foo", skill: "bar", body: "Not a diff review (baz-qux), ask baz.\n" },
+        { plugin: "foo", skill: "baz-qux", body: "y\n" },
+        { plugin: "foo", skill: "baz", body: "z\n" },
+      ],
+    },
+    async (repoRoot) => {
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual(
+        result.violations.filter((v) => v.kind === "plain-name"),
+        [],
+      );
+      deepEqual(
+        result.warnings.filter((w) => w.kind === "ambiguous-name"),
+        [],
+      );
+    },
+  );
+});
+
 test("check flags a bare companion .md path referenced in prose", async () => {
   await withLocalSrcFixture(
     {

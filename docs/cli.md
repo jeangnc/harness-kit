@@ -55,6 +55,16 @@ A soft reference (`{{skill?:…}}`) outside `when_to_use` or a file listed under
 
 Separately, `check` emits **warnings** (never affecting the exit code) when a body names a known artifact directly instead of through a placeholder — a command's rendered `/<plugin>:<name>`, an agent's `@<plugin>:<name>`, or a bare `<plugin>:<name>` for any kind. These raw references bypass the placeholder pipeline, so they go untracked and unrewritten when an id changes; the warning names the `{{…}}` form to use instead. A raw reference warns only when its id matches an artifact in the resolved scope, so ordinary prose is never flagged.
 
+A skill's frontmatter (`description`, `when_to_use`, companion summaries) is where one skill hands off to another, so a name written there as a plain word is checked too. Only this marketplace's own artifacts count, and only those the skill's plugin may reference.
+
+| Written as | Result |
+| --- | --- |
+| A hyphenated name (`foo-bar`) | Violation — exits non-zero |
+| A one-word name followed by its kind (`the foo skill`) | Violation — exits non-zero |
+| A one-word name on its own (`goes to foo`) | Warning — it may be an ordinary word |
+
+A skill's own name, capitalised words, inline code, and text inside double quotes are left alone.
+
 ## `harness install`
 
 Links config files into each vendor's home and registers built plugins through the vendor's own CLI. Run `harness build` first: both modes read the plugin list and marketplace name from `.harness/<vendor>/`.

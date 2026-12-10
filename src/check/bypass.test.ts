@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { strict as assert } from "node:assert";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import {
   buildLeafIndex,
   detectBarewordBypasses,
   detectBypasses,
+  detectPlainNameBypasses,
   detectRefBypasses,
   type BarewordContext,
   type BypassHaystacks,
@@ -36,39 +37,39 @@ const leafIndex = buildLeafIndex(barewordHaystacks);
 
 test("a slash reference to a known command outside a placeholder is flagged as a bypass", () => {
   const found = detectBypasses("run /dev-tools:open-pr to ship\n", haystacks);
-  assert.equal(found.length, 1);
-  assert.equal(found[0]!.id, "dev-tools:open-pr");
-  assert.equal(found[0]!.prefix, "command");
-  assert.equal(found[0]!.offset, "run ".length);
+  equal(found.length, 1);
+  equal(found[0]!.id, "dev-tools:open-pr");
+  equal(found[0]!.prefix, "command");
+  equal(found[0]!.offset, "run ".length);
 });
 
 test("a bare fully-qualified id matching a known skill is flagged as a bypass", () => {
   const found = detectBypasses("see dev-tools:typescript for types\n", haystacks);
-  assert.equal(found.length, 1);
-  assert.equal(found[0]!.id, "dev-tools:typescript");
-  assert.equal(found[0]!.prefix, "skill");
+  equal(found.length, 1);
+  equal(found[0]!.id, "dev-tools:typescript");
+  equal(found[0]!.prefix, "skill");
 });
 
 test("an @ mention of a known agent outside a placeholder is flagged as a bypass", () => {
   const found = detectBypasses("ask @pr-review:reviewer to look\n", haystacks);
-  assert.equal(found.length, 1);
-  assert.equal(found[0]!.id, "pr-review:reviewer");
-  assert.equal(found[0]!.prefix, "agent");
+  equal(found.length, 1);
+  equal(found[0]!.id, "pr-review:reviewer");
+  equal(found[0]!.prefix, "agent");
 });
 
 test("a sanctioned placeholder reference is not flagged as a bypass", () => {
   const found = detectBypasses("see {{skill:dev-tools:typescript}}\n", haystacks);
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 test("a bare id that matches no known artifact is left alone as ordinary prose", () => {
   const found = detectBypasses("the ratio was 16:9 and time 10:30\n", haystacks);
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 test("a scoped reference inside a fenced code block is illustrative, not a bypass", () => {
   const found = detectBypasses("```\na → dev-tools:typescript → b\n```\n", haystacks);
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 test("the slash sigil resolves to a command even when the id also names a skill", () => {
@@ -78,8 +79,8 @@ test("the slash sigil resolves to a command even when the id also names a skill"
     agent: new Set(),
   };
   const found = detectBypasses("/dev-tools:open-pr\n", both);
-  assert.equal(found.length, 1);
-  assert.equal(found[0]!.prefix, "command");
+  equal(found.length, 1);
+  equal(found[0]!.prefix, "command");
 });
 
 test("a bare id matching both a skill and a command is reported once per resolved kind", () => {
@@ -89,25 +90,25 @@ test("a bare id matching both a skill and a command is reported once per resolve
     agent: new Set(),
   };
   const found = detectBypasses("see dev-tools:open-pr\n", both);
-  assert.equal(found.length, 2);
-  assert.deepEqual(found.map((b) => b.prefix).sort(), ["command", "skill"]);
+  equal(found.length, 2);
+  deepEqual(found.map((b) => b.prefix).sort(), ["command", "skill"]);
 });
 
 test("buildLeafIndex splits plugin:name to leaf and groups multi-handle leaves", () => {
   const candidates = leafIndex.get("triage");
-  assert.ok(candidates);
-  assert.equal(candidates.length, 2);
-  assert.deepEqual([...candidates].map((c) => c.prefix).sort(), ["command", "skill"]);
-  assert.equal(leafIndex.get("ship-bugfix")?.length, 1);
-  assert.equal(leafIndex.get("ship-bugfix")?.[0]?.handle, "acme-dev:ship-bugfix");
+  ok(candidates);
+  equal(candidates.length, 2);
+  deepEqual([...candidates].map((c) => c.prefix).sort(), ["command", "skill"]);
+  equal(leafIndex.get("ship-bugfix")?.length, 1);
+  equal(leafIndex.get("ship-bugfix")?.[0]?.handle, "acme-dev:ship-bugfix");
 });
 
 test("a backticked known leaf in prose is flagged as a bareword bypass", () => {
   const found = detectBarewordBypasses("see `ship-bugfix` to fix\n", leafIndex, NO_OWN_LEAF);
-  assert.equal(found.length, 1);
-  assert.equal(found[0]!.leaf, "ship-bugfix");
-  assert.equal(found[0]!.candidates[0]!.prefix, "skill");
-  assert.equal(found[0]!.offset, "see ".length);
+  equal(found.length, 1);
+  equal(found[0]!.leaf, "ship-bugfix");
+  equal(found[0]!.candidates[0]!.prefix, "skill");
+  equal(found[0]!.offset, "see ".length);
 });
 
 test("a backticked leaf inside a placeholder is not flagged", () => {
@@ -116,46 +117,102 @@ test("a backticked leaf inside a placeholder is not flagged", () => {
     leafIndex,
     NO_OWN_LEAF,
   );
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 test("a backticked leaf inside a fenced code block is not flagged", () => {
   const body = "```\nrun `ship-bugfix` here\n```\n";
   const found = detectBarewordBypasses(body, leafIndex, NO_OWN_LEAF);
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 test("an indented line is treated as prose, not code — a bareword there is still flagged", () => {
   const body = "text\n\n    a nested-bullet continuation mentioning `ship-bugfix`\n";
   const found = detectBarewordBypasses(body, leafIndex, NO_OWN_LEAF);
-  assert.equal(found.length, 1);
-  assert.equal(found[0]!.leaf, "ship-bugfix");
+  equal(found.length, 1);
+  equal(found[0]!.leaf, "ship-bugfix");
 });
 
 test("a backticked lang-skill leaf is not flagged even when in the index", () => {
   const found = detectBarewordBypasses("run `rspec` to test\n", leafIndex, NO_OWN_LEAF);
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 test("a skill backticking its own leaf is not flagged as self-reference", () => {
   const found = detectBarewordBypasses("`verify` runs the suite\n", leafIndex, {
     ownLeaf: "verify",
   });
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 test("the self-reference exemption does not leak to other leaves", () => {
   const found = detectBarewordBypasses("`ship-bugfix` ships it\n", leafIndex, {
     ownLeaf: "verify",
   });
-  assert.equal(found.length, 1);
-  assert.equal(found[0]!.leaf, "ship-bugfix");
+  equal(found.length, 1);
+  equal(found[0]!.leaf, "ship-bugfix");
+});
+
+test("a hyphenated known leaf written as a plain word is a name", () => {
+  const found = detectPlainNameBypasses("not a diff review (ship-bugfix)", leafIndex, NO_OWN_LEAF);
+  equal(found.length, 1);
+  equal(found[0]!.leaf, "ship-bugfix");
+  equal(found[0]!.tier, "name");
+  equal(found[0]!.offset, "not a diff review (".length);
+});
+
+test("a single-word known leaf followed by its kind is a name", () => {
+  const found = detectPlainNameBypasses("also use the rspec skill", leafIndex, NO_OWN_LEAF);
+  deepEqual(
+    found.map((f) => [f.leaf, f.tier]),
+    [["rspec", "name"]],
+  );
+});
+
+test("a bare single-word known leaf is ambiguous", () => {
+  const found = detectPlainNameBypasses("a person goes to triage first", leafIndex, NO_OWN_LEAF);
+  deepEqual(
+    found.map((f) => [f.leaf, f.tier]),
+    [["triage", "ambiguous"]],
+  );
+});
+
+test("a plain word matching no known leaf is left alone", () => {
+  deepEqual(detectPlainNameBypasses("review the diff", leafIndex, NO_OWN_LEAF), []);
+});
+
+test("a capitalised word is prose, not a plain name", () => {
+  deepEqual(detectPlainNameBypasses("Triage the ticket", leafIndex, NO_OWN_LEAF), []);
+});
+
+test("a skill writing its own leaf as a plain word is not flagged", () => {
+  const found = detectPlainNameBypasses("verify runs the suite", leafIndex, { ownLeaf: "verify" });
+  deepEqual(found, []);
+});
+
+test("a known leaf inside quoted speech is what the operator says, not a name", () => {
+  const found = detectPlainNameBypasses(
+    'Use on "triage FOO-1" or “verify this”',
+    leafIndex,
+    NO_OWN_LEAF,
+  );
+  deepEqual(found, []);
+});
+
+test("a known leaf inside inline code or a placeholder is not a plain name", () => {
+  const body = "see `ship-bugfix` and {{skill:acme-dev:ship-bugfix}}";
+  deepEqual(detectPlainNameBypasses(body, leafIndex, NO_OWN_LEAF), []);
+});
+
+test("a known leaf inside a longer hyphenated word or a path is not a plain name", () => {
+  const body = "pre-triage notes in docs/triage.md and a re-verify-all step";
+  deepEqual(detectPlainNameBypasses(body, leafIndex, NO_OWN_LEAF), []);
 });
 
 test("a multi-candidate leaf emits candidates sorted by prefix then handle", () => {
   const found = detectBarewordBypasses("use `triage` now\n", leafIndex, NO_OWN_LEAF);
-  assert.equal(found.length, 1);
-  assert.deepEqual(
+  equal(found.length, 1);
+  deepEqual(
     found[0]!.candidates.map((c) => c.prefix),
     ["command", "skill"],
   );
@@ -163,12 +220,12 @@ test("a multi-candidate leaf emits candidates sorted by prefix then handle", () 
 
 test("a backticked word matching no known leaf is left alone", () => {
   const found = detectBarewordBypasses("the `widget` is here\n", leafIndex, NO_OWN_LEAF);
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 test("a scoped backtick is left to detectBypasses, not matched as a bareword leaf", () => {
   const found = detectBarewordBypasses("see `acme-dev:ship-bugfix`\n", leafIndex, NO_OWN_LEAF);
-  assert.deepEqual(found, []);
+  deepEqual(found, []);
 });
 
 function withRefSandbox(build: (root: string) => void, run: (root: string) => Promise<void>) {
@@ -193,9 +250,9 @@ test(
     async (root) => {
       const dir = join(root, "skill");
       const found = await detectRefBypasses("full detail in `procedure.md`\n", dir, root);
-      assert.equal(found.length, 1);
-      assert.equal(found[0]!.path, "procedure.md");
-      assert.equal(found[0]!.suggestion, "procedure.md");
+      equal(found.length, 1);
+      equal(found[0]!.path, "procedure.md");
+      equal(found[0]!.suggestion, "procedure.md");
     },
   ),
 );
@@ -210,8 +267,8 @@ test(
     async (root) => {
       const dir = join(root, "skills", "audit-fix");
       const found = await detectRefBypasses("see `principles.md`\n", dir, root);
-      assert.equal(found.length, 1);
-      assert.equal(found[0]!.suggestion, "../../principles.md");
+      equal(found.length, 1);
+      equal(found[0]!.suggestion, "../../principles.md");
     },
   ),
 );
@@ -228,7 +285,7 @@ test(
         join(root, "skill"),
         root,
       );
-      assert.deepEqual(found, []);
+      deepEqual(found, []);
     },
   ),
 );
@@ -243,7 +300,7 @@ test(
     async (root) => {
       const body = "```\nsee `procedure.md`\n```\n";
       const found = await detectRefBypasses(body, join(root, "skill"), root);
-      assert.deepEqual(found, []);
+      deepEqual(found, []);
     },
   ),
 );
@@ -261,7 +318,7 @@ test(
         join(root, "skill"),
         root,
       );
-      assert.deepEqual(found, []);
+      deepEqual(found, []);
     },
   ),
 );

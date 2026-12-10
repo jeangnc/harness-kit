@@ -38,11 +38,13 @@ import {
   buildLeafIndex,
   detectBarewordBypasses,
   detectBypasses,
+  detectPlainNameBypasses,
   detectRefBypasses,
   nonReferenceSpans,
   type BarewordBypass,
   type BypassHaystacks,
   type LeafIndex,
+  type PlainNameBypass,
   type Span,
 } from "./bypass.js";
 import { unifiedKindConfigs, type KindConfig, type ReferencePrefix } from "./kinds.js";
@@ -58,6 +60,7 @@ export type ReferenceViolationKind =
   | "malformed"
   | "unresolved"
   | "bareword"
+  | "plain-name"
   | "ref-bareword"
   | "soft-misplaced"
   | "undeclared-dependency";
@@ -95,7 +98,16 @@ export interface UnresolvedExternalWarning {
   readonly message: string;
 }
 
-export type Warning = BypassWarning | UnresolvedExternalWarning;
+export interface AmbiguousNameWarning {
+  readonly kind: "ambiguous-name";
+  readonly token: string;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly message: string;
+}
+
+export type Warning = BypassWarning | UnresolvedExternalWarning | AmbiguousNameWarning;
 
 export interface CheckResult {
   readonly violations: readonly ReferenceViolation[];
@@ -203,6 +215,7 @@ async function checkBodies(
   const { kinds } = rules;
   const haystacks = bypassHaystacks(kinds);
   const leafIndex = buildLeafIndex(haystacks);
+  const localLeafIndex = buildLeafIndex(localHaystacks(kinds));
   const violations: ReferenceViolation[] = [];
   const warnings: Warning[] = [];
   for (const source of bodies) {
@@ -214,6 +227,9 @@ async function checkBodies(
     violations.push(...(await findRefBypasses(source, source.refBoundary ?? repoRoot, skip)));
     violations.push(...findEscapingRefs(source));
     warnings.push(...findBypasses(source, haystacks));
+    const plainNames = findPlainNames(source, localLeafIndex, rules.permitsDependency);
+    violations.push(...plainNames.violations);
+    warnings.push(...plainNames.warnings);
   }
   return { violations, warnings };
 }
@@ -237,6 +253,16 @@ function bypassHaystacks(kinds: ReadonlyMap<string, KindConfig>): BypassHaystack
     skill: haystackOf("skill"),
     command: haystackOf("command"),
     agent: haystackOf("agent"),
+  };
+}
+
+function localHaystacks(kinds: ReadonlyMap<string, KindConfig>): BypassHaystacks {
+  const localOf = (prefix: ReferencePrefix): ReadonlySet<string> =>
+    kinds.get(prefix)?.local ?? new Set<string>();
+  return {
+    skill: localOf("skill"),
+    command: localOf("command"),
+    agent: localOf("agent"),
   };
 }
 
@@ -275,9 +301,63 @@ function findBarewordBypasses(
 }
 
 function barewordMessage(bypass: BarewordBypass): string {
-  const nouns = [...new Set(bypass.candidates.map((c) => c.prefix))].join(" and ");
-  const forms = bypass.candidates.map((c) => `{{${c.prefix}:${c.handle}}}`).join(" or ");
-  return `\`${bypass.leaf}\` names a known ${nouns} but isn't a tracked reference — use ${forms}`;
+  return `\`${bypass.leaf}\` names a known ${candidateNouns(bypass)} but isn't a tracked reference — use ${candidateForms(bypass)}`;
+}
+
+function candidateNouns(bypass: BarewordBypass): string {
+  return [...new Set(bypass.candidates.map((c) => c.prefix))].join(" and ");
+}
+
+function candidateForms(bypass: BarewordBypass): string {
+  return bypass.candidates.map((c) => `{{${c.prefix}:${c.handle}}}`).join(" or ");
+}
+
+function findPlainNames(
+  source: BodySource,
+  index: LeafIndex,
+  permitsDependency: DependencyRule,
+): BodyFindings {
+  if (!source.frontmatter) return { violations: [], warnings: [] };
+  const ownLeaf = source.origin.role === "skill" ? source.origin.ownLeaf : null;
+  const violations: ReferenceViolation[] = [];
+  const warnings: Warning[] = [];
+  const referable = detectPlainNameBypasses(source.body, index, { ownLeaf })
+    .map((bypass) => ({
+      ...bypass,
+      candidates: bypass.candidates.filter((candidate) =>
+        mayReference(source.owner, candidate.handle, permitsDependency),
+      ),
+    }))
+    .filter((bypass) => bypass.candidates.length > 0);
+  for (const bypass of referable) {
+    const position = {
+      token: bypass.leaf,
+      file: source.filePath,
+      ...offsetToLineCol(source.fileText, source.bodyOffset + bypass.offset),
+    };
+    if (bypass.tier === "name") {
+      violations.push({ kind: "plain-name", ...position, message: plainNameMessage(bypass) });
+    } else {
+      warnings.push({ kind: "ambiguous-name", ...position, message: ambiguousNameMessage(bypass) });
+    }
+  }
+  return { violations, warnings };
+}
+
+function mayReference(
+  owner: string | null,
+  handle: string,
+  permitsDependency: DependencyRule,
+): boolean {
+  return owner === null || permitsDependency(owner, handle.slice(0, handle.indexOf(":")));
+}
+
+function plainNameMessage(bypass: PlainNameBypass): string {
+  return `"${bypass.leaf}" names a known ${candidateNouns(bypass)} as a plain word — use ${candidateForms(bypass)}`;
+}
+
+function ambiguousNameMessage(bypass: PlainNameBypass): string {
+  return `"${bypass.leaf}" is also the name of a ${candidateNouns(bypass)} — if it names one here, use ${candidateForms(bypass)}`;
 }
 
 async function findRefBypasses(
