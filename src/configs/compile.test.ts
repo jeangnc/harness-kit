@@ -314,3 +314,27 @@ test("compileConfigs rejects a vendor instructions file that configs/AGENTS.md w
     );
   });
 });
+
+test("compileConfigs rejects a case variant of the instructions file name", async () => {
+  await withSandbox(async ({ repoRoot, layout }) => {
+    mkdirSync(join(repoRoot, "configs"), { recursive: true });
+    writeFileSync(join(repoRoot, "configs/AGENTS.md"), "# Top\n");
+    writeFileSync(join(repoRoot, "configs/foo.md"), "# Foo\n");
+    await rejects(
+      compileConfigs({ layout, vendors: [fakeVendor("foo", { instructionsFile: "FOO.md" })] }),
+      /configs\/AGENTS\.md and configs\/foo\.md both build foo's FOO\.md/,
+    );
+  });
+});
+
+test("compileConfigs names the overlay file that claims the instructions file name", async () => {
+  await withSandbox(async ({ repoRoot, layout }) => {
+    mkdirSync(join(repoRoot, "configs/foo"), { recursive: true });
+    writeFileSync(join(repoRoot, "configs/AGENTS.md"), "# Top\n");
+    writeFileSync(join(repoRoot, "configs/foo/FOO.md"), "# Foo\n");
+    await rejects(
+      compileConfigs({ layout, vendors: [fakeVendor("foo", { instructionsFile: "FOO.md" })] }),
+      /configs\/AGENTS\.md and configs\/foo\/FOO\.md both build foo's FOO\.md/,
+    );
+  });
+});
