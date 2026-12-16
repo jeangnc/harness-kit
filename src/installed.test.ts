@@ -8,9 +8,6 @@ import {
   defaultSources,
   discoverInstalled,
   indexInstalled,
-  localSources,
-  mergeArtifacts,
-  type InstalledArtifacts,
   type PluginSource,
 } from "./installed.js";
 import { makeFakeVendor } from "./vendor/fakeVendor.testutil.js";
@@ -345,79 +342,4 @@ test("discoverInstalled tags skills with the source's marketplace override when 
       "marketplace override should win over the empty directory-derived value",
     );
   });
-});
-
-test("localSources reads the marketplace name from the dist marketplace manifest", async () => {
-  await withInstalledSourceFixture(async (distRoot) => {
-    const vendor = makeFakeVendor("claude");
-    mkdirSync(join(distRoot, "claude/.claude-plugin"), { recursive: true });
-    writeFileSync(
-      join(distRoot, "claude", vendor.catalogPath),
-      JSON.stringify({ name: "market-a" }),
-    );
-    const sources = await localSources(distRoot, [vendor]);
-    assert.equal(sources.length, 1);
-    const [source] = sources;
-    assert.ok(source);
-    assert.equal(source.name, "claude");
-    assert.equal(source.marketplace, "market-a");
-    assert.equal(source.root, join(distRoot, "claude", "plugins"));
-  });
-});
-
-test("localSources skips a vendor whose dist marketplace manifest is absent", async () => {
-  await withInstalledSourceFixture(async (distRoot) => {
-    const vendor = makeFakeVendor("claude");
-    const sources = await localSources(distRoot, [vendor]);
-    assert.deepEqual(sources, []);
-  });
-});
-
-test("mergeArtifacts lets the overlay win on a colliding plugin:skill id", () => {
-  const base: InstalledArtifacts = {
-    skills: [
-      {
-        source: "claude",
-        marketplace: "market-a",
-        plugin: "plugin-x",
-        skill: "old",
-        path: "/cache/old",
-      },
-      {
-        source: "claude",
-        marketplace: "market-a",
-        plugin: "plugin-x",
-        skill: "keep",
-        path: "/cache/keep",
-      },
-    ],
-    commands: [],
-    agents: [],
-  };
-  const overlay: InstalledArtifacts = {
-    skills: [
-      {
-        source: "claude",
-        marketplace: "market-a",
-        plugin: "plugin-x",
-        skill: "old",
-        path: "/dist/old",
-      },
-      {
-        source: "claude",
-        marketplace: "market-a",
-        plugin: "plugin-x",
-        skill: "new",
-        path: "/dist/new",
-      },
-    ],
-    commands: [],
-    agents: [],
-  };
-  const merged = mergeArtifacts(base, overlay);
-  const byId = new Map(merged.skills.map((s) => [`${s.plugin}:${s.skill}`, s]));
-  assert.equal(byId.get("plugin-x:old")?.path, "/dist/old", "overlay wins on collision");
-  assert.equal(byId.get("plugin-x:keep")?.path, "/cache/keep", "base-only entry survives");
-  assert.equal(byId.get("plugin-x:new")?.path, "/dist/new", "overlay-only entry is added");
-  assert.equal(merged.skills.length, 3, "colliding id is not duplicated");
 });

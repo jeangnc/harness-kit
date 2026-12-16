@@ -81,7 +81,7 @@
   },
   "src/installed.test.ts": {
     "tenets/destructure-dot-access": {
-      "count": 35
+      "count": 25
     }
   },
   "src/link/applier.test.ts": {

@@ -5,7 +5,6 @@ import { z } from "zod";
 
 import { builtinVendors } from "./vendor/builtins.js";
 import type { Vendor } from "./vendor/schema.js";
-import { vendorBuild } from "./layout/index.js";
 
 const PluginManifestSchema = z.object({ name: z.string().min(1) });
 
@@ -62,44 +61,6 @@ export function defaultSources(
   }));
 }
 
-const MarketplaceManifestSchema = z.object({ name: z.string().min(1) });
-
-export async function localSources(
-  distRoot: string,
-  vendors: readonly Vendor[] = builtinVendors(),
-): Promise<readonly PluginSource[]> {
-  const sources: PluginSource[] = [];
-  for (const vendor of vendors) {
-    const build = vendorBuild(distRoot, vendor.name);
-    const marketplace = await readMarketplaceName(join(build.root, vendor.catalogPath));
-    if (marketplace === null) continue;
-    sources.push({
-      name: vendor.name,
-      root: build.pluginsDir,
-      manifestRelativePath: vendor.pluginManifestPath,
-      marketplace,
-    });
-  }
-  return sources;
-}
-
-async function readMarketplaceName(manifestPath: string): Promise<string | null> {
-  let raw: string;
-  try {
-    raw = await readFile(manifestPath, "utf8");
-  } catch {
-    return null;
-  }
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const parsed = MarketplaceManifestSchema.safeParse(json);
-  return parsed.success ? parsed.data.name : null;
-}
-
 export async function discoverInstalled(
   sources: readonly PluginSource[],
 ): Promise<InstalledArtifacts> {
@@ -140,16 +101,10 @@ export async function discoverInstalled(
   return { skills, commands, agents };
 }
 
-export interface PluginRoot {
+interface PluginRoot {
   readonly name: string;
   readonly root: string;
   readonly marketplace: string;
-}
-
-export async function discoverPluginRoots(source: PluginSource): Promise<PluginRoot[]> {
-  const roots: PluginRoot[] = [];
-  for await (const pluginRoot of pluginRootsOf(source)) roots.push(pluginRoot);
-  return roots;
 }
 
 function pluginRootsOf(source: PluginSource): AsyncGenerator<PluginRoot> {
@@ -161,28 +116,6 @@ export function indexInstalled(artifacts: InstalledArtifacts): InstalledIndex {
     skills: groupBy(artifacts.skills, (s) => `${s.plugin}:${s.skill}`),
     commands: groupBy(artifacts.commands, (c) => `${c.plugin}:${c.command}`),
     agents: groupBy(artifacts.agents, (a) => `${a.plugin}:${a.agent}`),
-  };
-}
-
-const skillId = (s: InstalledSkill): string => `${s.plugin}:${s.skill}`;
-const commandId = (c: InstalledCommand): string => `${c.plugin}:${c.command}`;
-const agentId = (a: InstalledAgent): string => `${a.plugin}:${a.agent}`;
-
-function overlayById<T>(base: readonly T[], overlay: readonly T[], id: (t: T) => string): T[] {
-  const byId = new Map<string, T>();
-  for (const item of base) byId.set(id(item), item);
-  for (const item of overlay) byId.set(id(item), item);
-  return [...byId.values()];
-}
-
-export function mergeArtifacts(
-  base: InstalledArtifacts,
-  overlay: InstalledArtifacts,
-): InstalledArtifacts {
-  return {
-    skills: overlayById(base.skills, overlay.skills, skillId),
-    commands: overlayById(base.commands, overlay.commands, commandId),
-    agents: overlayById(base.agents, overlay.agents, agentId),
   };
 }
 
