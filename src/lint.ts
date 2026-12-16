@@ -1,5 +1,6 @@
 import { main as markdownlintCli2Main } from "markdownlint-cli2";
 
+import { EVALS_DIR } from "./compile/emit-paths.js";
 import { layoutAt } from "./layout/index.js";
 import { resolveVendorsForRepo } from "./vendor/registry.js";
 import type { Vendor } from "./vendor/schema.js";
@@ -40,5 +41,5 @@ export async function lint(options: LintOptions = {}): Promise<LintResult> {
 }
 
 function vendorGlobs(vendors: readonly Vendor[]): string[] {
-  return vendors.map((v) => `${v.name}/**/*.md`);
+  return vendors.flatMap((v) => [`${v.name}/**/*.md`, `!${v.name}/plugins/*/${EVALS_DIR}/**`]);
 }

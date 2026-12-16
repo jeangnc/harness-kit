@@ -99,3 +99,11 @@ test("lint succeeds when there are no markdown files", async () => {
     equal(result.errorCount, 0);
   });
 });
+
+test("lint skips markdown under a plugin's evals dir", async () => {
+  await withSandbox(async ({ repoRoot, writeMd }) => {
+    writeMd("claude/plugins/foo/evals/case/prompt.md", "# Heading\n## Skipped a level (MD001)\n");
+    const result = await lint({ repoRoot, vendors, silent: true });
+    equal(result.errorCount, 0);
+  });
+});

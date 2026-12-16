@@ -15,7 +15,7 @@ import type { ValidatorRegistry } from "../placeholders/index.js";
 
 import { throwInvariantViolations } from "./discovery.js";
 import { checkCompanionsTokenParity } from "./frontmatter.js";
-import { unemittedSegment } from "./emit-paths.js";
+import { isEvalData, unemittedSegment } from "./emit-paths.js";
 import {
   expandOrThrow,
   placeholderRegistry,
@@ -46,8 +46,12 @@ interface TreeEntry {
 export async function compileTree(options: CompileTreeOptions): Promise<void> {
   const { tree, outRoot, render: ctx } = options;
   const skipRelPaths = options.skipRelPaths ?? new Set<string>();
-  const entries = [...tree.files]
-    .filter(([rel]) => unemittedSegment(rel) === undefined)
+  const files = [...tree.files];
+  for (const [rel, physical] of files.filter(([path]) => isEvalData(path))) {
+    await copyVerbatim(physical, join(outRoot, rel));
+  }
+  const entries = files
+    .filter(([rel]) => !isEvalData(rel) && unemittedSegment(rel) === undefined)
     .map(
       ([rel, physical]): TreeEntry => ({ rel, file: { logical: join(tree.root, rel), physical } }),
     );
@@ -70,10 +74,14 @@ export async function compileTree(options: CompileTreeOptions): Promise<void> {
     if (rel.endsWith(".md")) {
       await renderMarkdownFile(file, target, ctx);
     } else {
-      await mkdir(dirname(target), { recursive: true });
-      await copyFile(file.physical, target);
+      await copyVerbatim(file.physical, target);
     }
   }
+}
+
+async function copyVerbatim(physical: string, target: string): Promise<void> {
+  await mkdir(dirname(target), { recursive: true });
+  await copyFile(physical, target);
 }
 
 function isUnderAnySkipDir(rel: string, skipRelPaths: ReadonlySet<string>): boolean {

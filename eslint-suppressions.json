@@ -24,11 +24,6 @@
       "count": 16
     }
   },
-  "src/compile/emit-paths.test.ts": {
-    "tenets/destructure-dot-access": {
-      "count": 7
-    }
-  },
   "src/compile/emit-paths.ts": {
     "tenets/leaked-namespace": {
       "count": 1

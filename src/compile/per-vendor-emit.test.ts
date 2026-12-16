@@ -534,3 +534,32 @@ test("compilePlugins folds when_to_use into the codex description and drops the 
     );
   });
 });
+
+const evalDataCases = [
+  {
+    label: "markdown holding a placeholder",
+    rel: "evals/case/prompt.md",
+    body: "Run {{x}} now.\n",
+  },
+  { label: "a dot-segment replay", rel: "evals/mocks/.replay/x.json", body: '{"turns":[]}\n' },
+  {
+    label: "a SKILL.md fixture",
+    rel: "evals/fixture/SKILL.md",
+    body: "no frontmatter {{skill:y}}\n",
+  },
+] as const;
+
+for (const { label, rel, body } of evalDataCases) {
+  test(`compilePlugins copies ${label} under evals/ byte-for-byte`, async () => {
+    await withSandbox(async (root) => {
+      const repoRoot = join(root, "repo");
+      const outRoot = join(root, "dist");
+      seedMinimalPlugin(repoRoot, "alpha");
+      writeSource(join(repoRoot, "plugins/alpha/claude", rel), body);
+
+      await compilePlugins({ layout: testLayout(repoRoot, outRoot), vendors: [claudeVendor] });
+
+      equal(readFileSync(join(outRoot, "claude/plugins/alpha", rel), "utf8"), body);
+    });
+  });
+}

@@ -1024,6 +1024,19 @@ test("check flags a backticked bareword in a plugin-root doc file (README, auto-
   );
 });
 
+test("check does not scan markdown under a plugin's evals dir", async () => {
+  await withLocalSrcFixture(
+    { skills: [{ plugin: "foo", skill: "worker", body: "does work\n" }] },
+    async (repoRoot) => {
+      const caseDir = join(repoRoot, "plugins", "foo", "claude", "evals", "case");
+      mkdirSync(caseDir, { recursive: true });
+      writeFileSync(join(caseDir, "prompt.md"), "use the `worker` skill on foo:worker\n");
+      const result = await check({ repoRoot, sources: NO_INSTALLED });
+      deepEqual(result.violations, []);
+    },
+  );
+});
+
 test("check does not flag a backticked lang-skill leaf", async () => {
   await withLocalSrcFixture(
     {

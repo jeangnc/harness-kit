@@ -103,6 +103,8 @@ Two kinds of secondary file appear next to skills, plugins, and configs. They ha
 
 **The rule is one sentence: leading dot = source-only.** Any source file or directory whose basename starts with `.` is stripped from the build (the vendor manifest dirs like `.claude-plugin/` are still emitted because each vendor writes them separately). Everything else ships as-is.
 
+One exception: a plugin's top-level `evals/` directory ships whole and byte-for-byte, dotfiles included. Nothing in it is rendered, checked, or linted, so eval prompts and graders keep their literal `{{`, handles, and recorded `.replay/` mocks. Put cases in `plugins/<name>/claude/evals/` to ship them in the Claude build only.
+
 Example: a skill that inlines a shared snippet at build time and ships a runtime companion alongside it.
 
 ```text
