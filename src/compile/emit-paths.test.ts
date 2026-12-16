@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { equal } from "node:assert/strict";
 
-import { isEvalData, unemittedSegment } from "./emit-paths.js";
+import { unemittedSegment } from "./emit-paths.js";
 
 test("unemittedSegment, for a path with a dot-prefixed segment, names that segment", () => {
   equal(unemittedSegment(".fragments/foo.md"), ".fragments");
@@ -26,16 +26,4 @@ test("unemittedSegment, for a clean path, returns undefined", () => {
 test("unemittedSegment, for relative-nav segments only, returns undefined", () => {
   equal(unemittedSegment("./shared/x.md"), undefined);
   equal(unemittedSegment("../../principles.md"), undefined);
-});
-
-test("isEvalData, for a path under the evals dir, returns true", () => {
-  equal(isEvalData("evals/case/prompt.md"), true);
-});
-
-test("isEvalData, for a path that only nests an evals dir, returns false", () => {
-  equal(isEvalData("skills/evals/SKILL.md"), false);
-});
-
-test("isEvalData, for a file named like the evals dir, returns false", () => {
-  equal(isEvalData("evals.md"), false);
 });

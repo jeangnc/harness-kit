@@ -12,7 +12,6 @@ import {
   type SourceView,
 } from "../skill/index.js";
 import { vendorWorkspace, type VendorWorkspace } from "../compile/trees.js";
-import { isEvalData } from "../compile/emit-paths.js";
 import type { SourceFile } from "../compile/render.js";
 import {
   referencePolicyForRepo,
@@ -504,7 +503,7 @@ async function collectPluginBodies(
   policy: ReferencePolicy,
 ): Promise<readonly CollectedBody[]> {
   const view = sourceView([tree]);
-  const markdown = [...tree.files].filter(([rel]) => rel.endsWith(".md") && !isEvalData(rel));
+  const markdown = [...tree.files].filter(([rel]) => rel.endsWith(".md"));
   const skills = await Promise.all(
     markdown
       .filter(([rel]) => SKILL_ENTRY.test(rel))

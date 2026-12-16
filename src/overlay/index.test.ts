@@ -158,6 +158,33 @@ test("effectiveTree treats a top-level file named after a vendor as neutral", as
   });
 });
 
+const opaqueDirs = ["evals"] as const;
+
+test("effectiveTree lists files under an opaque dir, from either layer, in opaqueFiles alone", async () => {
+  await withRoot(
+    { "skills/a.md": "a", "evals/x/prompt.md": "x", "claude/evals/y/prompt.md": "y" },
+    async (root) => {
+      const result = await effectiveTree({ root, vendor: "claude", registeredVendors, opaqueDirs });
+      if (!result.ok) fail(`expected ok, got ${JSON.stringify(result.error)}`);
+      deepEqual([...result.value.files.keys()], ["skills/a.md"]);
+      deepEqual(
+        [...result.value.opaqueFiles],
+        [
+          ["evals/x/prompt.md", join(root, "evals/x/prompt.md")],
+          ["evals/y/prompt.md", join(root, "claude/evals/y/prompt.md")],
+        ],
+      );
+    },
+  );
+});
+
+test("effectiveTree accepts a vendor-named directory under an opaque dir", async () => {
+  await withRoot({ "evals/codex/a.md": "a", "claude/evals/claude/b.md": "b" }, async (root) => {
+    const result = await effectiveTree({ root, vendor: "claude", registeredVendors, opaqueDirs });
+    equal(result.ok, true);
+  });
+});
+
 test("formatOverlayError names the misplaced directory and where overlays belong", () => {
   const message = formatOverlayError({
     kind: "misplaced-vendor-dir",

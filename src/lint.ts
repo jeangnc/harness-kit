@@ -1,7 +1,8 @@
+import { join, relative, sep } from "node:path";
+
 import { main as markdownlintCli2Main } from "markdownlint-cli2";
 
-import { EVALS_DIR } from "./compile/emit-paths.js";
-import { layoutAt } from "./layout/index.js";
+import { EVALS_DIR, layoutAt, pluginBuildDir, vendorBuild } from "./layout/index.js";
 import { resolveVendorsForRepo } from "./vendor/registry.js";
 import type { Vendor } from "./vendor/schema.js";
 
@@ -28,7 +29,7 @@ const DEFAULT_CONFIG = {
 export async function lint(options: LintOptions = {}): Promise<LintResult> {
   const layout = layoutAt(options.repoRoot ?? ".");
   const vendors = options.vendors ?? (await resolveVendorsForRepo(layout.repoRoot));
-  const globs = vendorGlobs(vendors);
+  const globs = vendorGlobs(layout.buildDir, vendors);
   const log = options.silent ? (): void => undefined : (line: string): void => console.log(line);
   const exitCode = await markdownlintCli2Main({
     directory: layout.buildDir,
@@ -40,6 +41,14 @@ export async function lint(options: LintOptions = {}): Promise<LintResult> {
   return { errorCount: exitCode };
 }
 
-function vendorGlobs(vendors: readonly Vendor[]): string[] {
-  return vendors.flatMap((v) => [`${v.name}/**/*.md`, `!${v.name}/plugins/*/${EVALS_DIR}/**`]);
+function vendorGlobs(buildDir: string, vendors: readonly Vendor[]): string[] {
+  return vendors.flatMap((vendor) => {
+    const build = vendorBuild(buildDir, vendor.name);
+    const evals = join(pluginBuildDir(build, "*"), EVALS_DIR, "**");
+    return [globIn(buildDir, join(build.root, "**", "*.md")), `!${globIn(buildDir, evals)}`];
+  });
+}
+
+function globIn(buildDir: string, path: string): string {
+  return relative(buildDir, path).split(sep).join("/");
 }

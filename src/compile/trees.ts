@@ -1,4 +1,4 @@
-import type { LocalIds, ResolvedPlugin } from "../layout/index.js";
+import { EVALS_DIR, type LocalIds, type ResolvedPlugin } from "../layout/index.js";
 import {
   effectiveTree,
   formatOverlayError,
@@ -12,6 +12,7 @@ import { throwInvariantViolations } from "./discovery.js";
 export interface TreeScope {
   readonly vendor: string;
   readonly registeredVendors: readonly string[];
+  readonly opaqueDirs?: readonly string[];
 }
 
 export interface VendorWorkspace {
@@ -32,7 +33,11 @@ export async function vendorWorkspace(
   const pluginTrees = new Map(
     await Promise.all(
       source.plugins.map(
-        async (plugin) => [plugin.name, await vendorTree(plugin.pluginDir, scope)] as const,
+        async (plugin) =>
+          [
+            plugin.name,
+            await vendorTree(plugin.pluginDir, { ...scope, opaqueDirs: [EVALS_DIR] }),
+          ] as const,
       ),
     ),
   );

@@ -217,6 +217,8 @@ export interface VendorBuild {
   readonly configsDir: string;
 }
 
+export const EVALS_DIR = "evals";
+
 export function vendorBuild(buildDir: string, vendor: string): VendorBuild {
   const root = join(buildDir, vendor);
   return { root, pluginsDir: join(root, "plugins"), configsDir: join(root, "configs") };

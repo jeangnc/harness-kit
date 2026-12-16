@@ -15,7 +15,7 @@ import type { ValidatorRegistry } from "../placeholders/index.js";
 
 import { throwInvariantViolations } from "./discovery.js";
 import { checkCompanionsTokenParity } from "./frontmatter.js";
-import { isEvalData, unemittedSegment } from "./emit-paths.js";
+import { unemittedSegment } from "./emit-paths.js";
 import {
   expandOrThrow,
   placeholderRegistry,
@@ -46,12 +46,11 @@ interface TreeEntry {
 export async function compileTree(options: CompileTreeOptions): Promise<void> {
   const { tree, outRoot, render: ctx } = options;
   const skipRelPaths = options.skipRelPaths ?? new Set<string>();
-  const files = [...tree.files];
-  for (const [rel, physical] of files.filter(([path]) => isEvalData(path))) {
+  for (const [rel, physical] of tree.opaqueFiles) {
     await copyVerbatim(physical, join(outRoot, rel));
   }
-  const entries = files
-    .filter(([rel]) => !isEvalData(rel) && unemittedSegment(rel) === undefined)
+  const entries = [...tree.files]
+    .filter(([rel]) => unemittedSegment(rel) === undefined)
     .map(
       ([rel, physical]): TreeEntry => ({ rel, file: { logical: join(tree.root, rel), physical } }),
     );

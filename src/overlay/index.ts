@@ -10,6 +10,7 @@ export interface EffectiveTree {
   readonly root: string;
   readonly vendor: string;
   readonly files: ReadonlyMap<string, string>;
+  readonly opaqueFiles: ReadonlyMap<string, string>;
 }
 
 export type OverlayError =
@@ -25,14 +26,15 @@ export interface EffectiveTreeOptions {
   readonly root: string;
   readonly vendor: string;
   readonly registeredVendors: readonly string[];
+  readonly opaqueDirs?: readonly string[];
 }
 
 export async function effectiveTree(
   options: EffectiveTreeOptions,
 ): Promise<Result<EffectiveTree, readonly OverlayError[]>> {
-  const { root, vendor, registeredVendors } = options;
-  const vendors = new Set(registeredVendors);
-  const scan = await scanTree(root, vendors);
+  const { root, vendor, registeredVendors, opaqueDirs = [] } = options;
+  const rules: ScanRules = { vendors: new Set(registeredVendors), opaqueDirs: new Set(opaqueDirs) };
+  const scan = await scanTree(root, rules);
   const neutral = scan.entries.filter((entry) => entry.layer === null);
   const overlay = scan.entries
     .filter((entry) => entry.layer === vendor)
@@ -41,7 +43,7 @@ export async function effectiveTree(
   const redundancies = await findRedundancies(overlay, neutralByPath);
   const errors = [...scan.misplaced, ...redundancies];
   if (errors.length > 0) return err(errors);
-  return ok({ root, vendor, files: mergeLayers(neutral, overlay) });
+  return ok({ root, vendor, ...splitOpaque(mergeLayers(neutral, overlay), rules.opaqueDirs) });
 }
 
 export function resolveIn(tree: EffectiveTree, relPath: string): string | undefined {
@@ -88,6 +90,11 @@ interface Entry {
   readonly layer: string | null;
 }
 
+interface ScanRules {
+  readonly vendors: ReadonlySet<string>;
+  readonly opaqueDirs: ReadonlySet<string>;
+}
+
 interface Scan {
   readonly entries: readonly Entry[];
   readonly misplaced: readonly OverlayError[];
@@ -101,15 +108,15 @@ interface Location {
 
 const emptyScan: Scan = { entries: [], misplaced: [] };
 
-async function scanTree(root: string, vendors: ReadonlySet<string>): Promise<Scan> {
+async function scanTree(root: string, rules: ScanRules): Promise<Scan> {
   const children = await readdirOrMissing(root);
   const scans = await Promise.all(
     children.map(async (child) => {
       const location = { absPath: join(root, child.name), relPath: child.name, layer: null };
-      if (child.isDirectory() && vendors.has(child.name)) {
-        return scanDirectory({ ...location, layer: child.name }, vendors);
+      if (child.isDirectory() && rules.vendors.has(child.name)) {
+        return scanDirectory({ ...location, layer: child.name }, rules);
       }
-      return scanEntry(child, location, vendors);
+      return scanEntry(child, location, rules);
     }),
   );
   return concatScans(scans);
@@ -125,15 +132,12 @@ async function readdirOrMissing(dir: string): Promise<readonly Dirent[]> {
   }
 }
 
-async function scanEntry(
-  dirent: Dirent,
-  location: Location,
-  vendors: ReadonlySet<string>,
-): Promise<Scan> {
+async function scanEntry(dirent: Dirent, location: Location, rules: ScanRules): Promise<Scan> {
   if (dirent.isSymbolicLink()) return { ...emptyScan, entries: [{ ...location, kind: "symlink" }] };
   if (!dirent.isDirectory()) return { ...emptyScan, entries: [{ ...location, kind: "file" }] };
-  const nested = await scanDirectory(location, vendors);
-  if (!vendors.has(dirent.name)) return nested;
+  const nested = await scanDirectory(location, rules);
+  if (!rules.vendors.has(dirent.name)) return nested;
+  if (isOpaque(treePath(location), rules.opaqueDirs)) return nested;
   const misplaced: OverlayError = {
     kind: "misplaced-vendor-dir",
     path: location.absPath,
@@ -142,7 +146,15 @@ async function scanEntry(
   return { ...nested, misplaced: [misplaced, ...nested.misplaced] };
 }
 
-async function scanDirectory(location: Location, vendors: ReadonlySet<string>): Promise<Scan> {
+function treePath(location: Location): string {
+  return location.layer === null ? location.relPath : stripLayer(location.relPath);
+}
+
+function isOpaque(relPath: string, opaqueDirs: ReadonlySet<string>): boolean {
+  return opaqueDirs.has(relPath.split("/")[0] ?? "");
+}
+
+async function scanDirectory(location: Location, rules: ScanRules): Promise<Scan> {
   const children = await readdirOrMissing(location.absPath);
   const scans = await Promise.all(
     children.map(async (child) =>
@@ -153,7 +165,7 @@ async function scanDirectory(location: Location, vendors: ReadonlySet<string>): 
           relPath: posix.join(location.relPath, child.name),
           layer: location.layer,
         },
-        vendors,
+        rules,
       ),
     ),
   );
@@ -217,4 +229,15 @@ function mergeLayers(
 ): ReadonlyMap<string, string> {
   const merged = new Map([...neutral, ...overlay].map((entry) => [entry.relPath, entry.absPath]));
   return new Map([...merged].sort(([a], [b]) => comparePaths(a, b)));
+}
+
+function splitOpaque(
+  merged: ReadonlyMap<string, string>,
+  opaqueDirs: ReadonlySet<string>,
+): Pick<EffectiveTree, "files" | "opaqueFiles"> {
+  const entries = [...merged];
+  return {
+    files: new Map(entries.filter(([relPath]) => !isOpaque(relPath, opaqueDirs))),
+    opaqueFiles: new Map(entries.filter(([relPath]) => isOpaque(relPath, opaqueDirs))),
+  };
 }
