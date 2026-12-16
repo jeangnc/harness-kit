@@ -1,3 +1,11 @@
+# Migrating from 3.x to 4.0
+
+4.0 removes the eval engine. Nothing else changes.
+
+1. **`harness eval` is gone.** Move cases to `plugins/<name>/claude/evals/` in plugin-eval format and run `claude plugin eval` against the built plugin. See [docs/evals.md](./docs/evals.md).
+2. **The eval library API is gone:** `runEval`, `formatConsole`, `toJson`, `CaseFileSchema`, `TIERS`, and the types `EvalOptions`, `EvalReport`, `CaseReport`, `LoadedCase`, `CaseLoadError`, `CaseFile`, `EvalCase`, `Expectation` and `Tier`.
+3. **promptfoo and `@anthropic-ai/claude-agent-sdk` are no longer dependencies.** Add them yourself if you imported them through harness-kit.
+
 # Migrating from 2.0 to 3.0
 
 3.0 adds `when_to_use`, `user-invocable` and `argument-hint` to skill frontmatter, soft references, and declared plugin dependencies. Nothing in `harness.yaml` has to change. `harness check` reads more than it did, so a repo that passed on 2.0 can fail on 3.0:

@@ -5,10 +5,7 @@ import { fileURLToPath } from "node:url";
 import { defineCommand, runMain } from "citty";
 import { z } from "zod";
 
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
-
-import { commaSeparated, parsePositiveInt, parseTier } from "./args/index.js";
+import { commaSeparated } from "./args/index.js";
 import { migrateRuntime, installDefaults } from "./install/runtime.js";
 import { build } from "./build.js";
 import { loadHarnessConfig, type VendorDeclaration } from "./config/harness.js";
@@ -16,8 +13,6 @@ import { formatRepositoryError, resolveRepository } from "./repository/index.js"
 import { formatPublishError, formatPublishOutcome, publishVendors } from "./publish/index.js";
 import { layoutAt, legacyBuildDir } from "./layout/index.js";
 import { check, type ReferenceViolation, type Warning } from "./check/index.js";
-import { formatConsole, runEval, toJson } from "./eval/index.js";
-import { TIERS } from "./eval/schema.js";
 import { initHarness } from "./init/index.js";
 import { formatUpdateError, install, uninstall, update } from "./install/index.js";
 import { parseInstallMode } from "./install/mode.js";
@@ -297,78 +292,6 @@ const lintCmd = defineCommand({
   },
 });
 
-const evalCmd = defineCommand({
-  meta: {
-    name: "eval",
-    description: "Run routing (did the right skill fire?) and solving (graded behavior) evals",
-  },
-  args: {
-    cases: {
-      type: "string",
-      default: "./evals/cases",
-      description: "directory of eval case files",
-    },
-    cwd: { type: "string", default: ".", description: "working directory for agent sessions" },
-    dist: {
-      type: "string",
-      default: "./.harness",
-      description:
-        "local built plugins to overlay over the installed cache (local wins); empty to disable",
-    },
-    suite: { type: "string", description: "only run cases from this suite" },
-    case: { type: "string", description: "only run the case with this id" },
-    tier: { type: "string", description: `only run this tier: ${TIERS.join(" | ")}` },
-    runs: { type: "string", description: "runs per case (overrides per-case default)" },
-    concurrency: {
-      type: "string",
-      default: "1",
-      description: "max concurrent sessions (parallel sessions interfere with routing; default 1)",
-    },
-    model: {
-      type: "string",
-      description: "model for agent sessions (default: user's configured model)",
-    },
-    "judge-model": {
-      type: "string",
-      description: "model for the solving-tier LLM judge (default: opus)",
-    },
-    "solving-timeout": {
-      type: "string",
-      description: "per-case timeout in seconds for solving sessions (default: 300)",
-    },
-    json: { type: "string", description: "write machine-readable results to this path" },
-  },
-  run: async ({ args }) => {
-    const result = await runEval({
-      casesDir: args.cases,
-      cwd: args.cwd,
-      concurrency: parsePositiveInt(args.concurrency, "concurrency"),
-      ...(args.dist !== "" && { distRoot: args.dist }),
-      ...(args.suite !== undefined && { suite: args.suite }),
-      ...(args.case !== undefined && { caseId: args.case }),
-      ...(args.tier !== undefined && { tier: parseTier(args.tier) }),
-      ...(args.runs !== undefined && { runs: parsePositiveInt(args.runs, "runs") }),
-      ...(args.model !== undefined && { model: args.model }),
-      ...(args["judge-model"] !== undefined && { judgeModel: args["judge-model"] }),
-      ...(args["solving-timeout"] !== undefined && {
-        solvingTimeoutMs: parsePositiveInt(args["solving-timeout"], "solving-timeout") * 1000,
-      }),
-    });
-
-    if (!result.ok) {
-      for (const e of result.error) console.error(`${e.file}: ${e.message}`);
-      process.exit(1);
-    }
-
-    console.log(formatConsole(result.value));
-    if (args.json) {
-      await mkdir(dirname(args.json), { recursive: true });
-      await writeFile(args.json, toJson(result.value) + "\n");
-    }
-    if (result.value.failed > 0) process.exit(1);
-  },
-});
-
 const main = defineCommand({
   meta: {
     name: "harness",
@@ -380,7 +303,6 @@ const main = defineCommand({
     check: checkCmd,
     build: buildCmd,
     publish: publishCmd,
-    eval: evalCmd,
     init: initCmd,
     install: installCmd,
     "migrate-runtime": migrateRuntimeCmd,

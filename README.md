@@ -108,9 +108,9 @@ For type safety conventions, see {{skill:dev-tools:typescript}}.
 
 **Cross-reference artifacts by handle.** `{{skill:...}}`, `{{command:...}}`, `{{agent:...}}` resolve against the local marketplace and installed plugins and render the scoped `<plugin>:<name>` handle — internal-missing fails the build, external-missing only warns.
 
-**Evaluate behavior.** `harness eval` runs routing cases (*did the right skill fire?*) and solving cases (*did the agent produce the right thing?*), graded by deterministic assertions plus an optional LLM-judge rubric. Runs on promptfoo; no API key — sessions and the judge use the `claude` login.
+**Evaluate behavior.** Ship eval cases in `plugins/<name>/claude/evals/` and run them with `claude plugin eval` against the built plugin.
 
-Full authoring guide (skill format, overlays, includes, fragments vs companions, placeholder reference): [docs/authoring.md](./docs/authoring.md). Eval format and tiers: [docs/evals.md](./docs/evals.md).
+Full authoring guide (skill format, overlays, includes, fragments vs companions, placeholder reference): [docs/authoring.md](./docs/authoring.md). Evals: [docs/evals.md](./docs/evals.md).
 
 ## CLI
 
@@ -125,7 +125,6 @@ harness update    # refresh plugins for an already-installed harness; skips conf
 harness migrate-runtime --vendor codex # back up and detach legacy runtime links before building
 harness install-defaults --vendor codex # publish static /etc/codex/config.toml separately
 harness uninstall # remove installed plugins per declared vendor
-harness eval      # run routing + solving evals against the installed harness
 ```
 
 → Full flag reference, bundled lint rules, and `package.json` integration: [docs/cli.md](./docs/cli.md). CI: [docs/action.md](./docs/action.md).

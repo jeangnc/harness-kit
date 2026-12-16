@@ -69,17 +69,6 @@ export type {
   Warning,
 } from "./check/index.js";
 
-export { runEval, formatConsole, toJson } from "./eval/index.js";
-export type {
-  EvalOptions,
-  EvalReport,
-  CaseReport,
-  LoadedCase,
-  CaseLoadError,
-} from "./eval/index.js";
-export { CaseFileSchema, TIERS } from "./eval/schema.js";
-export type { CaseFile, EvalCase, Expectation, Tier } from "./eval/schema.js";
-
 export {
   enrollProject,
   locateProject,

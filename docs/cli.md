@@ -102,25 +102,6 @@ A plugin deleted from source stays in the vendor's cache, and `update` reads tha
 
 The registry entry goes before the cache directory on purpose. Detection reads the cache, so a removal that fails midway leaves the plugin still cached and therefore still reported on the next run — never a registry orphan that no `update` can see.
 
-## `harness eval`
-
-Runs routing (_did the right skill fire?_) and solving (_graded behavior_) evals against the installed harness. Format and tiers: [evals.md](./evals.md).
-
-- `--cases <path>` (default `./evals/cases`) — directory of eval case files.
-- `--cwd <path>` (default `.`) — working directory for the `claude -p` sessions.
-- `--dist <path>` (default `./.harness`) — local build to overlay over the installed plugin cache (local wins). Empty disables it.
-- `--suite <name>` — only run cases from this suite.
-- `--case <id>` — only run the case with this id.
-- `--tier <routing|solving>` — only run this tier.
-- `--runs <n>` — runs per case (overrides the per-case default).
-- `--concurrency <n>` (default `1`) — max concurrent sessions. Parallel sessions interfere with routing detection, so the default is serial.
-- `--model <model>` — model for the `claude -p` sessions (default: the user's configured model).
-- `--judge-model <model>` (default `opus`) — model for the solving-tier LLM judge.
-- `--solving-timeout <seconds>` (default `300`) — per-case timeout for solving sessions.
-- `--json <path>` — write machine-readable results to this path.
-
-No API key needed: sessions and the judge both spawn the `claude` CLI on its own auth.
-
 ## `package.json` integration
 
 ```json
