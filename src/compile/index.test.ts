@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { deepEqual, match, rejects } from "node:assert/strict";
+import { deepEqual, equal, match, ok, rejects } from "node:assert/strict";
 import {
   mkdtempSync,
   rmSync,
@@ -9,7 +9,9 @@ import {
   existsSync,
   mkdirSync,
   chmodSync,
+  lstatSync,
   statSync,
+  symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -532,6 +534,23 @@ test("compile preserves the executable bit on hook scripts copied through dist",
       );
     },
   );
+});
+
+test("compile emits a symlinked hook script as a regular executable file", async () => {
+  await withPluginFixture({}, async (repoRoot, distRoot) => {
+    const shared = join(repoRoot, "shared/hooks/example.sh");
+    mkdirSync(join(repoRoot, "shared/hooks"), { recursive: true });
+    mkdirSync(join(repoRoot, "plugins/foo/hooks"), { recursive: true });
+    writeFileSync(shared, "#!/usr/bin/env bash\necho hi\n");
+    chmodSync(shared, 0o755);
+    symlinkSync("../../../shared/hooks/example.sh", join(repoRoot, "plugins/foo/hooks/example.sh"));
+
+    await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
+
+    const emitted = lstatSync(join(distRoot, "claude/plugins/foo/hooks/example.sh"));
+    ok(emitted.isFile());
+    equal(emitted.mode & 0o777, 0o755);
+  });
 });
 
 test("compile strips dot-prefixed directories from a plugin's source tree", async () => {

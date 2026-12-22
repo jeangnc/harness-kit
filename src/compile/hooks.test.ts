@@ -1,6 +1,6 @@
 import { test } from "node:test";
-import { strict as assert } from "node:assert";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { ok, rejects } from "node:assert/strict";
+import { mkdtempSync, rmSync, mkdirSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -74,6 +74,14 @@ async function withLangSkillsFixture<T>(
   });
 }
 
+const EMPTY_HOOK = "#!/usr/bin/env bash\n";
+
+function linkSharedHook(repoRoot: string, script: string): void {
+  mkdirSync(join(repoRoot, "shared/hooks"), { recursive: true });
+  writeFileSync(join(repoRoot, "shared/hooks/shared.sh"), script);
+  symlinkSync("../../../shared/hooks/shared.sh", join(repoRoot, "plugins/foo/hooks/shared.sh"));
+}
+
 const LANG_SKILLS_TABLE = `| File pattern | Skills in force |
 | --- | --- |
 | \`*.rb\` | {{skill:foo:ruby}} |
@@ -85,9 +93,23 @@ test("compile fails when a hook names a skill that shared/lang-skills.md does no
 skills="foo:react-components"
 `;
   await withLangSkillsFixture(script, LANG_SKILLS_TABLE, async (repoRoot, distRoot) => {
-    await assert.rejects(
+    await rejects(
       compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors }),
       /foo:react-components/,
+    );
+  });
+});
+
+test("compile fails when a symlinked hook names a skill that shared/lang-skills.md does not resolve", async () => {
+  const script = `#!/usr/bin/env bash
+skills="foo:react-components"
+`;
+  await withLangSkillsFixture(EMPTY_HOOK, LANG_SKILLS_TABLE, async (repoRoot, distRoot) => {
+    linkSharedHook(repoRoot, script);
+
+    await rejects(
+      compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors }),
+      /shared\.sh.*foo:react-components/,
     );
   });
 });
@@ -101,7 +123,7 @@ esac
 `;
   await withLangSkillsFixture(script, LANG_SKILLS_TABLE, async (repoRoot, distRoot) => {
     await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
-    assert.ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
+    ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
   });
 });
 
@@ -113,7 +135,7 @@ skills="foo:ruby"
 `;
   await withLangSkillsFixture(script, LANG_SKILLS_TABLE, async (repoRoot, distRoot) => {
     await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
-    assert.ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
+    ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
   });
 });
 
@@ -123,7 +145,7 @@ skills="foo:not-in-any-table"
 `;
   await withHookFixture(script, async (repoRoot, distRoot) => {
     await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
-    assert.ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
+    ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
   });
 });
 
@@ -134,9 +156,25 @@ ${ROOT_ASSIGN}
 table="$(<"$root/.fragments/foo.md")"
 `;
   await withHookFixture(script, async (repoRoot, distRoot) => {
-    await assert.rejects(
+    await rejects(
       compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors }),
       /\.fragments\/foo\.md/,
+    );
+  });
+});
+
+test("compile fails when a symlinked hook reads a dot-segment path the compiler never emits to dist", async () => {
+  const script = `#!/usr/bin/env bash
+set -euo pipefail
+${ROOT_ASSIGN}
+table="$(<"$root/.fragments/foo.md")"
+`;
+  await withHookFixture(EMPTY_HOOK, async (repoRoot, distRoot) => {
+    linkSharedHook(repoRoot, script);
+
+    await rejects(
+      compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors }),
+      /shared\.sh.*\.fragments\/foo\.md/,
     );
   });
 });
@@ -149,7 +187,7 @@ table="$(<"$root/skill-triggers.md")"
 `;
   await withHookFixture(script, async (repoRoot, distRoot) => {
     await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
-    assert.ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
+    ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
   });
 });
 
@@ -161,7 +199,7 @@ cat "$root/shared/x.md"
 `;
   await withHookFixture(script, async (repoRoot, distRoot) => {
     await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
-    assert.ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
+    ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
   });
 });
 
@@ -173,7 +211,7 @@ cat "$root/.mcp.json"
 `;
   await withHookFixture(script, async (repoRoot, distRoot) => {
     await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
-    assert.ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
+    ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
   });
 });
 
@@ -187,7 +225,7 @@ done
 `;
   await withHookFixture(script, async (repoRoot, distRoot) => {
     await compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors });
-    assert.ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
+    ok(existsSync(join(distRoot, "claude/plugins/foo/.claude-plugin/plugin.json")));
   });
 });
 
@@ -198,7 +236,7 @@ ${ROOT_ASSIGN}
 cat "\${root}/.fragments/foo.md"
 `;
   await withHookFixture(script, async (repoRoot, distRoot) => {
-    await assert.rejects(
+    await rejects(
       compilePlugins({ layout: testLayout(repoRoot, distRoot), vendors }),
       /\.fragments\/foo\.md/,
     );

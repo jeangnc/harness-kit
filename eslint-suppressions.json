@@ -34,11 +34,6 @@
       "count": 1
     }
   },
-  "src/compile/hooks.test.ts": {
-    "tenets/destructure-dot-access": {
-      "count": 10
-    }
-  },
   "src/compile/index.test.ts": {
     "tenets/destructure-dot-access": {
       "count": 112

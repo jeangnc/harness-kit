@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { throwInvariantViolations } from "./discovery.js";
@@ -52,14 +52,11 @@ export async function checkHookSkillMirror(catalog: Catalog): Promise<void> {
 
 async function readHookScripts(hooksDir: string): Promise<readonly HookScript[]> {
   if (!(await pathExists(hooksDir))) return [];
-  const entries = await readdir(hooksDir, { withFileTypes: true });
   const scripts: HookScript[] = [];
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith(".sh")) continue;
-    scripts.push({
-      fileName: entry.name,
-      source: await readFile(join(hooksDir, entry.name), "utf8"),
-    });
+  for (const fileName of await readdir(hooksDir)) {
+    const path = join(hooksDir, fileName);
+    if (!fileName.endsWith(".sh") || !(await stat(path)).isFile()) continue;
+    scripts.push({ fileName, source: await readFile(path, "utf8") });
   }
   return scripts;
 }
