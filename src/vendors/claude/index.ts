@@ -7,7 +7,7 @@ import { extendedFrontmatter } from "../../compile/frontmatter.js";
 import { runIgnoreFailure } from "../../install/runner.js";
 import { vendorBuild } from "../../layout/index.js";
 import { errnoCode, pathExists, readdirOrEmpty } from "../../fs.js";
-import { isRetired, retire } from "../../retired.js";
+import { isPastRetention, isRetired, retire } from "../../retired.js";
 import {
   patchInstalledEntries,
   readInstalledPlugins,
@@ -25,7 +25,6 @@ import type {
 
 const VENDOR_NAME = "claude";
 const STAGING_ROOT_DIR = ".staging";
-const RETIRED_VERSION_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
 function pluginKey(name: string, marketplace: string): string {
   return `${name}@${marketplace}`;
@@ -160,30 +159,30 @@ export function makeVendor(home: string): Vendor {
         await rm(join(cacheDir(home, ctx.marketplace), name), { recursive: true, force: true });
       }
     },
-    async isInstalled(ctx: VendorInstallContext): Promise<boolean> {
-      const cached = await readdirOrEmpty(cacheDir(home, ctx.marketplace));
-      return cached.length > 0;
-    },
-    async installedVersions(ctx: VendorInstallContext): Promise<ReadonlyMap<string, string>> {
-      const root = cacheDir(home, ctx.marketplace);
-      const versions = new Map<string, string>();
-      for (const name of await readdirOrEmpty(root)) {
-        const cached: string[] = [];
-        for (const version of await readdirOrEmpty(join(root, name))) {
-          const dir = join(root, name, version);
-          if (!(await pathExists(join(dir, PLUGIN_MANIFEST_REL))) || (await isRetired(dir))) {
-            continue;
-          }
-          cached.push(version);
-        }
-        const latest = cached
-          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-          .at(-1);
-        if (latest !== undefined) versions.set(name, latest);
-      }
-      return versions;
-    },
+    isInstalled: async (ctx) => (await currentVersions(home, ctx.marketplace)).size > 0,
+    installedVersions: async (ctx) => currentVersions(home, ctx.marketplace),
   };
+}
+
+async function currentVersions(
+  home: string,
+  marketplace: string,
+): Promise<ReadonlyMap<string, string>> {
+  const root = cacheDir(home, marketplace);
+  const versions = new Map<string, string>();
+  for (const name of await readdirOrEmpty(root)) {
+    const cached: string[] = [];
+    for (const version of await readdirOrEmpty(join(root, name))) {
+      if (await isCurrentVersion(join(root, name, version))) cached.push(version);
+    }
+    const latest = cached.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
+    if (latest !== undefined) versions.set(name, latest);
+  }
+  return versions;
+}
+
+async function isCurrentVersion(dir: string): Promise<boolean> {
+  return (await pathExists(join(dir, PLUGIN_MANIFEST_REL))) && !(await isRetired(dir));
 }
 
 async function uninstallOne(ctx: VendorInstallContext, name: string): Promise<void> {
@@ -220,9 +219,9 @@ async function refreshPlugin(
     lastUpdated: now.toISOString(),
   });
   await writeInstalledPlugins(home, patched);
-  await retireOtherVersions({
+  await supersede({
     root: pluginCacheDir(home, ctx.marketplace, plugin.name),
-    referenced: referencedPaths(patched),
+    kept: new Set([dest, ...referencedPaths(patched)]),
     now,
   });
   ctx.log(`[claude] refreshed ${plugin.name}@${plugin.version}`);
@@ -282,20 +281,18 @@ async function stagingRoot(home: string): Promise<string> {
   return root;
 }
 
-interface VersionRetirement {
+interface SupersededVersions {
   readonly root: string;
-  readonly referenced: ReadonlySet<string>;
+  readonly kept: ReadonlySet<string>;
   readonly now: Date;
 }
 
-async function retireOtherVersions({ root, referenced, now }: VersionRetirement): Promise<void> {
+async function supersede({ root, kept, now }: SupersededVersions): Promise<void> {
   for (const entry of await readdir(root, { withFileTypes: true })) {
     const dir = join(root, entry.name);
-    if (!entry.isDirectory() || referenced.has(dir)) continue;
-    const retiredAt = await retire(dir, now);
-    if (now.getTime() - retiredAt.getTime() > RETIRED_VERSION_RETENTION_MS) {
-      await rm(dir, { recursive: true, force: true });
-    }
+    if (!entry.isDirectory() || kept.has(dir)) continue;
+    await retire(dir, now);
+    if (await isPastRetention(dir, now)) await rm(dir, { recursive: true, force: true });
   }
 }
 

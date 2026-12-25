@@ -476,6 +476,7 @@ test("claudeVendor.install spares a version dir another registry entry still poi
       "alpha-v1",
       "pruning never deletes a dir another plugin key still depends on",
     );
+    equal(existsSync(join(shared, ".orphaned_at")), false, "nor retires it");
     equal(
       readRegistry(home).plugins["alpha-legacy@test-market"]![0]!["installPath"],
       shared,
@@ -582,10 +583,12 @@ test("readDisabledPluginKeys returns empty set when settings.json is missing", (
   equal(keys.size, 0);
 });
 
-test("claudeVendor.isInstalled is true when a plugin cache exists for the marketplace", async () => {
+test("claudeVendor.isInstalled is true when a plugin version is cached for the marketplace", async () => {
   const home = mkdtempSync(join(tmpdir(), "harness-kit-claude-home-"));
   try {
-    mkdirSync(join(home, "plugins/cache/shop/alpha"), { recursive: true });
+    const cached = join(home, "plugins/cache/shop/alpha/1.0.0/.claude-plugin");
+    mkdirSync(cached, { recursive: true });
+    writeFileSync(join(cached, "plugin.json"), JSON.stringify({ name: "alpha", version: "1.0.0" }));
     const v = makeVendor(home);
     equal(await v.isInstalled(ctx({ marketplace: "shop" })), true);
   } finally {
@@ -931,76 +934,93 @@ test("claudeVendor.refresh in remote mode re-registers the marketplace at the de
   });
 });
 
-async function refreshPastVersion(
-  retiredAt: Date | null,
-  assertions: (scene: { readonly home: string; readonly previous: string }) => Promise<void>,
+interface Supersession {
+  readonly from: string;
+  readonly to: string;
+  readonly marker?: string;
+}
+
+async function withSupersededVersion(
+  { from, to, marker }: Supersession,
+  assertions: (scene: { readonly home: string; readonly superseded: string }) => Promise<void>,
 ): Promise<void> {
   await withHome(async (home, dist) => {
-    const path = writeDistPlugin(dist, "alpha", "2.0.0", "alpha-v2");
-    const previous = join(home, "plugins/cache/test-market/alpha/3.0.0");
-    cpSync(writeDistPlugin(join(dist, "previous"), "alpha", "3.0.0", "alpha-v3"), previous, {
+    const superseded = join(home, "plugins/cache/test-market/alpha", from);
+    cpSync(writeDistPlugin(join(dist, "previous"), "alpha", from, `alpha-${from}`), superseded, {
       recursive: true,
     });
-    if (retiredAt !== null) {
-      writeFileSync(join(previous, ".orphaned_at"), String(retiredAt.getTime()));
-    }
+    if (marker !== undefined) writeFileSync(join(superseded, ".orphaned_at"), marker);
     writeInstalledRegistry(home, {
       version: 2,
       plugins: {
-        "alpha@test-market": [{ scope: "user", installPath: previous, version: "3.0.0" }],
+        "alpha@test-market": [{ scope: "user", installPath: superseded, version: from }],
       },
     });
     const { run } = recordingRunner();
+    const path = writeDistPlugin(dist, "alpha", to, `alpha-${to}`);
     await makeVendor(home).refresh(
-      ctx({ run, distRoot: dist, plugins: [{ name: "alpha", path, version: "2.0.0" }] }),
+      ctx({ run, distRoot: dist, plugins: [{ name: "alpha", path, version: to }] }),
     );
-    await assertions({ home, previous });
+    await assertions({ home, superseded });
   });
 }
 
-function daysAgo(days: number): Date {
-  return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+function markerFromDaysAgo(days: number): string {
+  return String(Date.now() - days * 24 * 60 * 60 * 1000);
 }
 
-test("claudeVendor.refresh keeps the version a running session may still read", async () => {
-  await refreshPastVersion(null, async ({ previous }) => {
-    equal(readFileSync(join(previous, "marker.txt"), "utf8"), "alpha-v3");
-    match(readFileSync(join(previous, ".orphaned_at"), "utf8"), /^\d{13}$/);
+test("claudeVendor.refresh keeps the superseded version a running session may still read", async () => {
+  await withSupersededVersion({ from: "1.0.0", to: "2.0.0" }, async ({ superseded }) => {
+    equal(readFileSync(join(superseded, "marker.txt"), "utf8"), "alpha-1.0.0");
+    match(readFileSync(join(superseded, ".orphaned_at"), "utf8"), /^\d{13}$/);
   });
 });
 
 test("claudeVendor.refresh keeps the original date of a version retired within the retention", async () => {
-  const retiredAt = daysAgo(13);
-  await refreshPastVersion(retiredAt, async ({ previous }) => {
-    equal(readFileSync(join(previous, ".orphaned_at"), "utf8"), String(retiredAt.getTime()));
+  const marker = markerFromDaysAgo(13);
+  await withSupersededVersion({ from: "1.0.0", to: "2.0.0", marker }, async ({ superseded }) => {
+    equal(readFileSync(join(superseded, ".orphaned_at"), "utf8"), marker);
   });
 });
 
 test("claudeVendor.refresh deletes a version retired longer ago than the retention", async () => {
-  await refreshPastVersion(daysAgo(15), async ({ previous }) => {
-    equal(existsSync(previous), false);
+  const marker = markerFromDaysAgo(15);
+  await withSupersededVersion({ from: "1.0.0", to: "2.0.0", marker }, async ({ superseded }) => {
+    equal(existsSync(superseded), false);
+  });
+});
+
+test("claudeVendor.refresh restarts the retention of a version whose marker is empty", async () => {
+  await withSupersededVersion(
+    { from: "1.0.0", to: "2.0.0", marker: "" },
+    async ({ superseded }) => {
+      match(readFileSync(join(superseded, ".orphaned_at"), "utf8"), /^\d{13}$/);
+    },
+  );
+});
+
+test("claudeVendor.refresh keeps the version it staged when the registry lists no scope for it", async () => {
+  await withHome(async (home, dist) => {
+    const path = writeDistPlugin(dist, "alpha", "2.0.0", "alpha-v2");
+    writeInstalledRegistry(home, { version: 2, plugins: { "alpha@test-market": [] } });
+    const { run } = recordingRunner();
+    await makeVendor(home).refresh(
+      ctx({ run, distRoot: dist, plugins: [{ name: "alpha", path, version: "2.0.0" }] }),
+    );
+    equal(existsSync(join(home, "plugins/cache/test-market/alpha/2.0.0/.orphaned_at")), false);
   });
 });
 
 test("claudeVendor.installedVersions ignores a retired version newer than the installed one", async () => {
-  await refreshPastVersion(null, async ({ home }) => {
+  await withSupersededVersion({ from: "3.0.0", to: "2.0.0" }, async ({ home }) => {
     deepEqual(await makeVendor(home).installedVersions(ctx()), new Map([["alpha", "2.0.0"]]));
   });
 });
 
-test("discoverInstalled ignores a retired version", async () => {
-  await refreshPastVersion(null, async ({ home }) => {
-    const found = await discoverInstalled([
-      {
-        name: "claude",
-        root: join(home, "plugins/cache"),
-        manifestRelativePath: makeVendor(home).pluginManifestPath,
-      },
-    ]);
-    deepEqual(
-      found.skills.map((s) => s.path),
-      [join(home, "plugins/cache/test-market/alpha/2.0.0/skills/alpha/SKILL.md")],
-    );
+test("claudeVendor.isInstalled is false when only a retired version remains", async () => {
+  await withSupersededVersion({ from: "1.0.0", to: "2.0.0" }, async ({ home }) => {
+    rmSync(join(home, "plugins/cache/test-market/alpha/2.0.0"), { recursive: true });
+    equal(await makeVendor(home).isInstalled(ctx()), false);
   });
 });
 

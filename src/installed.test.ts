@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { strict as assert } from "node:assert";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,7 +82,7 @@ test("discoverInstalled finds skills in a flat <marketplace>/<plugin>/skills/<sk
       ])
     ).skills;
     const ids = result.map((s) => `${s.plugin}:${s.skill}`).sort();
-    assert.deepEqual(ids, ["plugin-x:skill-1", "plugin-x:skill-2", "plugin-y:lone"]);
+    deepEqual(ids, ["plugin-x:skill-1", "plugin-x:skill-2", "plugin-y:lone"]);
   });
 });
 
@@ -108,7 +108,28 @@ test("discoverInstalled finds skills in a versioned <marketplace>/<plugin>/<vers
       ])
     ).skills;
     const ids = result.map((s) => `${s.plugin}:${s.skill}`).sort();
-    assert.deepEqual(ids, ["plugin-z:helper", "plugin-z:main"]);
+    deepEqual(ids, ["plugin-z:helper", "plugin-z:main"]);
+  });
+});
+
+test("discoverInstalled ignores a retired version", async () => {
+  await withInstalledSourceFixture(async (root) => {
+    const spec = {
+      layout: "versioned",
+      marketplace: "market",
+      plugin: "alpha",
+      skill: "foo",
+    } as const;
+    placeSkill(root, { ...spec, version: "1.0.0" });
+    const current = placeSkill(root, { ...spec, version: "2.0.0" });
+    writeFileSync(join(root, "market/alpha/1.0.0/.orphaned_at"), "1797198898470");
+    const { skills } = await discoverInstalled([
+      { name: "claude", root, manifestRelativePath: ".claude-plugin/plugin.json" },
+    ]);
+    deepEqual(
+      skills.map((s) => s.path),
+      [current],
+    );
   });
 });
 
@@ -125,11 +146,11 @@ test("discoverInstalled tags each skill with its source name", async () => {
         { name: "claude", root, manifestRelativePath: ".claude-plugin/plugin.json" },
       ])
     ).skills;
-    assert.ok(skill);
-    assert.equal(skill.source, "claude");
-    assert.equal(skill.plugin, "p");
-    assert.equal(skill.skill, "s");
-    assert.equal(skill.path, skillFile);
+    ok(skill);
+    equal(skill.source, "claude");
+    equal(skill.plugin, "p");
+    equal(skill.skill, "s");
+    equal(skill.path, skillFile);
   });
 });
 
@@ -141,8 +162,8 @@ test("discoverInstalled tags each skill with its marketplace in a flat layout", 
         { name: "claude", root, manifestRelativePath: ".claude-plugin/plugin.json" },
       ])
     ).skills;
-    assert.ok(skill);
-    assert.equal(skill.marketplace, "market-a");
+    ok(skill);
+    equal(skill.marketplace, "market-a");
   });
 });
 
@@ -160,8 +181,8 @@ test("discoverInstalled tags each skill with its marketplace in a versioned layo
         { name: "claude", root, manifestRelativePath: ".claude-plugin/plugin.json" },
       ])
     ).skills;
-    assert.ok(skill);
-    assert.equal(skill.marketplace, "market-b");
+    ok(skill);
+    equal(skill.marketplace, "market-b");
   });
 });
 
@@ -175,7 +196,7 @@ test("discoverInstalled distinguishes the same plugin:skill across two marketpla
       ])
     ).skills;
     const marketplaces = skills.map((s) => s.marketplace).sort();
-    assert.deepEqual(marketplaces, ["market-a", "market-b"]);
+    deepEqual(marketplaces, ["market-a", "market-b"]);
   });
 });
 
@@ -189,7 +210,7 @@ test("discoverInstalled returns empty when source root does not exist", async ()
       },
     ])
   ).skills;
-  assert.deepEqual(result, []);
+  deepEqual(result, []);
 });
 
 test("discoverInstalled returns empty when source root exists but has no skills", async () => {
@@ -199,7 +220,7 @@ test("discoverInstalled returns empty when source root exists but has no skills"
         { name: "claude", root, manifestRelativePath: ".claude-plugin/plugin.json" },
       ])
     ).skills;
-    assert.deepEqual(result, []);
+    deepEqual(result, []);
   });
 });
 
@@ -228,11 +249,7 @@ test("discoverInstalled aggregates skills across multiple sources", async () => 
         ])
       ).skills;
       const ids = result.map((s) => `${s.source}/${s.plugin}:${s.skill}`).sort();
-      assert.deepEqual(ids, [
-        "claude/shared:main",
-        "codex/codex-only:exclusive",
-        "codex/shared:main",
-      ]);
+      deepEqual(ids, ["claude/shared:main", "codex/codex-only:exclusive", "codex/shared:main"]);
     });
   });
 });
@@ -247,7 +264,7 @@ test("discoverInstalled skips symlinked directories to avoid loops", async () =>
       ])
     ).skills;
     const ids = result.map((s) => `${s.plugin}:${s.skill}`);
-    assert.deepEqual(ids, ["p:real"]);
+    deepEqual(ids, ["p:real"]);
   });
 });
 
@@ -269,8 +286,8 @@ test("indexInstalled groups installed skills by <plugin>:<skill> id", async () =
       { name: "claude", root, manifestRelativePath: ".claude-plugin/plugin.json" },
     ]);
     const index = indexInstalled(artifacts).skills;
-    assert.equal(index.get("plugin-x:skill-1")?.length, 2);
-    assert.equal(index.has("plugin-x:other"), false);
+    equal(index.get("plugin-x:skill-1")?.length, 2);
+    equal(index.has("plugin-x:other"), false);
   });
 });
 
@@ -280,7 +297,7 @@ test("defaultSources derives one source per supplied vendor", () => {
     makeFakeVendor("beta", { home: "/tmp/beta-home" }),
   ];
   const sources = defaultSources(fakeVendors);
-  assert.deepEqual(
+  deepEqual(
     sources.map((s: PluginSource) => ({
       name: s.name,
       root: s.root,
@@ -303,10 +320,10 @@ test("defaultSources derives one source per supplied vendor", () => {
 
 test("defaultSources falls back to built-in vendors when none are supplied", () => {
   const sources = defaultSources();
-  assert.ok(sources.length > 0, "expected at least one built-in vendor");
+  ok(sources.length > 0, "expected at least one built-in vendor");
   for (const source of sources) {
-    assert.ok(source.root.endsWith("/plugins/cache"), "root should end with plugins/cache");
-    assert.ok(source.manifestRelativePath.endsWith("/plugin.json"));
+    ok(source.root.endsWith("/plugins/cache"), "root should end with plugins/cache");
+    ok(source.manifestRelativePath.endsWith("/plugin.json"));
   }
 });
 
@@ -334,9 +351,9 @@ test("discoverInstalled tags skills with the source's marketplace override when 
         },
       ])
     ).skills;
-    assert.ok(skill);
-    assert.equal(skill.plugin, "plugin-x");
-    assert.equal(
+    ok(skill);
+    equal(skill.plugin, "plugin-x");
+    equal(
       skill.marketplace,
       "market-a",
       "marketplace override should win over the empty directory-derived value",
