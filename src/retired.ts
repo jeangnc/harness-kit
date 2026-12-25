@@ -1,19 +1,19 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { errnoCode } from "./fs.js";
+import { errnoCode, pathExists } from "./fs.js";
 
 const MARKER = ".orphaned_at";
 const EPOCH_MILLISECONDS = /^\d{13}$/;
 const RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
 export async function retire(versionDir: string, now: Date): Promise<void> {
-  if (await isRetired(versionDir)) return;
+  if ((await retiredAt(versionDir)) !== null) return;
   await writeFile(join(versionDir, MARKER), String(now.getTime()), "utf8");
 }
 
 export async function isRetired(versionDir: string): Promise<boolean> {
-  return (await retiredAt(versionDir)) !== null;
+  return pathExists(join(versionDir, MARKER));
 }
 
 export async function isPastRetention(versionDir: string, now: Date): Promise<boolean> {

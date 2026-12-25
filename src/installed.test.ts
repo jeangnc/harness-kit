@@ -112,7 +112,7 @@ test("discoverInstalled finds skills in a versioned <marketplace>/<plugin>/<vers
   });
 });
 
-test("discoverInstalled ignores a retired version", async () => {
+test("discoverInstalled ignores a retired version whatever its marker says", async () => {
   await withInstalledSourceFixture(async (root) => {
     const spec = {
       layout: "versioned",
@@ -122,7 +122,7 @@ test("discoverInstalled ignores a retired version", async () => {
     } as const;
     placeSkill(root, { ...spec, version: "1.0.0" });
     const current = placeSkill(root, { ...spec, version: "2.0.0" });
-    writeFileSync(join(root, "market/alpha/1.0.0/.orphaned_at"), "1797198898470");
+    writeFileSync(join(root, "market/alpha/1.0.0/.orphaned_at"), "");
     const { skills } = await discoverInstalled([
       { name: "claude", root, manifestRelativePath: ".claude-plugin/plugin.json" },
     ]);
