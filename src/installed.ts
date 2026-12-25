@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import { isRetired } from "./retired.js";
 import { builtinVendors } from "./vendor/builtins.js";
 import type { Vendor } from "./vendor/schema.js";
 
@@ -137,6 +138,7 @@ async function* findPluginRoots(
 ): AsyncGenerator<PluginRoot> {
   const name = await readPluginName(join(dir, manifestRelativePath));
   if (name !== null) {
+    if (await isRetired(dir)) return;
     yield { name, root: dir, marketplace: marketplace ?? "" };
     return;
   }

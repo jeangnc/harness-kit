@@ -1,12 +1,13 @@
 import { homedir } from "node:os";
 import { readFileSync } from "node:fs";
-import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { extendedFrontmatter } from "../../compile/frontmatter.js";
 import { runIgnoreFailure } from "../../install/runner.js";
 import { vendorBuild } from "../../layout/index.js";
 import { errnoCode, pathExists, readdirOrEmpty } from "../../fs.js";
+import { isRetired, retire } from "../../retired.js";
 import {
   patchInstalledEntries,
   readInstalledPlugins,
@@ -24,6 +25,7 @@ import type {
 
 const VENDOR_NAME = "claude";
 const STAGING_ROOT_DIR = ".staging";
+const RETIRED_VERSION_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
 function pluginKey(name: string, marketplace: string): string {
   return `${name}@${marketplace}`;
@@ -111,7 +113,7 @@ export function makeVendor(home: string): Vendor {
         ctx.log(`[claude] skipped ${plugin.name} (disabled in settings)`);
       }
       const installed = await readInstalledPlugins(home);
-      const now = new Date().toISOString();
+      const now = new Date();
       for (const plugin of enabled) {
         const key = pluginKey(plugin.name, ctx.marketplace);
         if (installed.plugins[key] === undefined) {
@@ -132,7 +134,7 @@ export function makeVendor(home: string): Vendor {
         await refreshMarketplace(ctx);
         await pruneStagingDirs(home);
       }
-      await refreshPlugins(home, ctx, new Date().toISOString());
+      await refreshPlugins(home, ctx, new Date());
     },
     async uninstall(ctx: VendorInstallContext): Promise<void> {
       for (const plugin of ctx.plugins) {
@@ -168,9 +170,11 @@ export function makeVendor(home: string): Vendor {
       for (const name of await readdirOrEmpty(root)) {
         const cached: string[] = [];
         for (const version of await readdirOrEmpty(join(root, name))) {
-          if (await pathExists(join(root, name, version, PLUGIN_MANIFEST_REL))) {
-            cached.push(version);
+          const dir = join(root, name, version);
+          if (!(await pathExists(join(dir, PLUGIN_MANIFEST_REL))) || (await isRetired(dir))) {
+            continue;
           }
+          cached.push(version);
         }
         const latest = cached
           .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
@@ -190,7 +194,7 @@ async function uninstallOne(ctx: VendorInstallContext, name: string): Promise<vo
   ]);
 }
 
-async function refreshPlugins(home: string, ctx: VendorInstallContext, now: string): Promise<void> {
+async function refreshPlugins(home: string, ctx: VendorInstallContext, now: Date): Promise<void> {
   const registry = await readInstalledPlugins(home);
   for (const plugin of ctx.plugins) {
     if (registry.plugins[pluginKey(plugin.name, ctx.marketplace)] === undefined) {
@@ -205,7 +209,7 @@ async function refreshPlugin(
   home: string,
   ctx: VendorInstallContext,
   plugin: DiscoveredVendorPlugin,
-  now: string,
+  now: Date,
 ): Promise<void> {
   const key = pluginKey(plugin.name, ctx.marketplace);
   const dest = versionedCacheDir(home, ctx.marketplace, plugin.name, plugin.version);
@@ -213,10 +217,14 @@ async function refreshPlugin(
   const patched = patchInstalledEntries(await readInstalledPlugins(home), key, {
     installPath: dest,
     version: plugin.version,
-    lastUpdated: now,
+    lastUpdated: now.toISOString(),
   });
   await writeInstalledPlugins(home, patched);
-  await pruneOtherVersions(home, ctx.marketplace, plugin.name, dest, referencedPaths(patched));
+  await retireOtherVersions({
+    root: pluginCacheDir(home, ctx.marketplace, plugin.name),
+    referenced: referencedPaths(patched),
+    now,
+  });
   ctx.log(`[claude] refreshed ${plugin.name}@${plugin.version}`);
 }
 
@@ -274,18 +282,20 @@ async function stagingRoot(home: string): Promise<string> {
   return root;
 }
 
-async function pruneOtherVersions(
-  home: string,
-  marketplace: string,
-  name: string,
-  keep: string,
-  referenced: ReadonlySet<string>,
-): Promise<void> {
-  const root = pluginCacheDir(home, marketplace, name);
-  for (const entry of await readdirOrEmpty(root)) {
-    const dir = join(root, entry);
-    if (dir === keep || referenced.has(dir)) continue;
-    await rm(dir, { recursive: true, force: true });
+interface VersionRetirement {
+  readonly root: string;
+  readonly referenced: ReadonlySet<string>;
+  readonly now: Date;
+}
+
+async function retireOtherVersions({ root, referenced, now }: VersionRetirement): Promise<void> {
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    const dir = join(root, entry.name);
+    if (!entry.isDirectory() || referenced.has(dir)) continue;
+    const retiredAt = await retire(dir, now);
+    if (now.getTime() - retiredAt.getTime() > RETIRED_VERSION_RETENTION_MS) {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 }
 

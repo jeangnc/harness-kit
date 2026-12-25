@@ -931,26 +931,75 @@ test("claudeVendor.refresh in remote mode re-registers the marketplace at the de
   });
 });
 
-test("claudeVendor.refresh removes the stale prior-version cache dir", async () => {
+async function refreshPastVersion(
+  retiredAt: Date | null,
+  assertions: (scene: { readonly home: string; readonly previous: string }) => Promise<void>,
+): Promise<void> {
   await withHome(async (home, dist) => {
     const path = writeDistPlugin(dist, "alpha", "2.0.0", "alpha-v2");
-    const stale = join(home, "plugins/cache/test-market/alpha/1.0.0");
-    mkdirSync(stale, { recursive: true });
-    writeFileSync(join(stale, "marker.txt"), "alpha-v1");
+    const previous = join(home, "plugins/cache/test-market/alpha/3.0.0");
+    cpSync(writeDistPlugin(join(dist, "previous"), "alpha", "3.0.0", "alpha-v3"), previous, {
+      recursive: true,
+    });
+    if (retiredAt !== null) {
+      writeFileSync(join(previous, ".orphaned_at"), String(retiredAt.getTime()));
+    }
     writeInstalledRegistry(home, {
       version: 2,
       plugins: {
-        "alpha@test-market": [{ scope: "user", installPath: stale, version: "1.0.0" }],
+        "alpha@test-market": [{ scope: "user", installPath: previous, version: "3.0.0" }],
       },
     });
     const { run } = recordingRunner();
     await makeVendor(home).refresh(
       ctx({ run, distRoot: dist, plugins: [{ name: "alpha", path, version: "2.0.0" }] }),
     );
-    equal(existsSync(stale), false, "old version dir is pruned");
-    equal(
-      readFileSync(join(home, "plugins/cache/test-market/alpha/2.0.0/marker.txt"), "utf8"),
-      "alpha-v2",
+    await assertions({ home, previous });
+  });
+}
+
+function daysAgo(days: number): Date {
+  return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+}
+
+test("claudeVendor.refresh keeps the version a running session may still read", async () => {
+  await refreshPastVersion(null, async ({ previous }) => {
+    equal(readFileSync(join(previous, "marker.txt"), "utf8"), "alpha-v3");
+    match(readFileSync(join(previous, ".orphaned_at"), "utf8"), /^\d{13}$/);
+  });
+});
+
+test("claudeVendor.refresh keeps the original date of a version retired within the retention", async () => {
+  const retiredAt = daysAgo(13);
+  await refreshPastVersion(retiredAt, async ({ previous }) => {
+    equal(readFileSync(join(previous, ".orphaned_at"), "utf8"), String(retiredAt.getTime()));
+  });
+});
+
+test("claudeVendor.refresh deletes a version retired longer ago than the retention", async () => {
+  await refreshPastVersion(daysAgo(15), async ({ previous }) => {
+    equal(existsSync(previous), false);
+  });
+});
+
+test("claudeVendor.installedVersions ignores a retired version newer than the installed one", async () => {
+  await refreshPastVersion(null, async ({ home }) => {
+    deepEqual(await makeVendor(home).installedVersions(ctx()), new Map([["alpha", "2.0.0"]]));
+  });
+});
+
+test("discoverInstalled ignores a retired version", async () => {
+  await refreshPastVersion(null, async ({ home }) => {
+    const found = await discoverInstalled([
+      {
+        name: "claude",
+        root: join(home, "plugins/cache"),
+        manifestRelativePath: makeVendor(home).pluginManifestPath,
+      },
+    ]);
+    deepEqual(
+      found.skills.map((s) => s.path),
+      [join(home, "plugins/cache/test-market/alpha/2.0.0/skills/alpha/SKILL.md")],
     );
   });
 });
